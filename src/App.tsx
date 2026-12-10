@@ -311,7 +311,7 @@ function App() {
         const nextStock = exact === undefined ? current.stock + change : exact;
         if (!Number.isFinite(nextStock) || nextStock < 0 || nextStock > 1000000) throw new Error('El stock debe estar entre 0 y 1.000.000.');
         const delta = Math.abs(nextStock - current.stock);
-        if (!delta) return;
+        if (delta <= 0) return;
         transaction.update(productRef, { stock: nextStock, updatedAt: serverTimestamp(), updatedBy: user.uid });
         transaction.set(movementRef, {
           productId: product.id, productName: current.name, type: exact === undefined ? (change > 0 ? 'entrada' : 'salida') : 'ajuste',
@@ -333,14 +333,15 @@ function App() {
         const existing = original ? await transaction.get(productRef) : null;
         if (original && !existing?.exists()) throw new Error('El producto ya no existe.');
         const before = Number(existing?.data()?.stock ?? 0);
+        const quantity = Math.abs(draft.stock - before);
         transaction.set(productRef, {
           ...draft, ...(original ? {} : { createdAt: serverTimestamp() }),
           updatedAt: serverTimestamp(), updatedBy: user.uid,
         }, { merge: Boolean(original) });
-        if (draft.stock !== before) {
+        if (quantity > 0) {
           transaction.set(movementRef, {
             productId: productRef.id, productName: draft.name,
-            type: draft.stock > before ? 'entrada' : 'ajuste', quantity: Math.abs(draft.stock - before),
+            type: draft.stock > before ? 'entrada' : 'ajuste', quantity,
             before, after: draft.stock, createdAt: serverTimestamp(), userId: user.uid, userEmail: user.email,
           });
         }
@@ -685,10 +686,11 @@ function ActivityPage({ isOwner, user, products, movements, directory, movementF
         await runTransaction(db, async (transaction) => {
           const current = await transaction.get(productRef);
           const before = current.exists() ? Number(current.data().stock) : 0;
+          const quantity = Math.abs(product.stock - before);
           transaction.set(productRef, { ...product, updatedAt: serverTimestamp(), updatedBy: user.uid }, { merge: true });
-          if (before !== product.stock) transaction.set(movementRef, {
+          if (quantity > 0) transaction.set(movementRef, {
             productId: id, productName: product.name, type: product.stock > before ? 'entrada' : 'ajuste',
-            quantity: Math.abs(product.stock - before), before, after: product.stock,
+            quantity, before, after: product.stock,
             createdAt: serverTimestamp(), userId: user.uid, userEmail: user.email,
           });
         });

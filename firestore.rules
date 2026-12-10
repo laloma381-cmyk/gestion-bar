@@ -85,7 +85,7 @@ service cloud.firestore {
 
     match /products/{productId} {
       allow read: if activeUser();
-      allow create: if activeUser() && isResponsable() && validProduct(request.resource.data);
+      allow create: if activeUser() && validProduct(request.resource.data);
       allow update: if activeUser() && isResponsable() && validProduct(request.resource.data);
       allow update: if activeUser() && !isResponsable()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'updatedAt', 'updatedBy'])
