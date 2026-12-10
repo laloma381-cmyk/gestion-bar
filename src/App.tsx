@@ -442,7 +442,7 @@ function App() {
     { id: 'order', label: 'Pedidos', icon: ShoppingCart },
     { id: 'events', label: 'Eventos', icon: Beer },
     { id: 'tasks', label: 'Tareas', icon: ClipboardList },
-    { id: 'activity', label: isResponsable ? 'Panel' : 'Actividad', icon: isResponsable ? LayoutDashboard : Activity },
+    { id: 'activity', label: 'Panel', icon: isResponsable ? LayoutDashboard : Activity },
   ];
   const pendingTasks = tasks.filter((task) => !task.completed).length;
   const lowStockCount = products.filter((product) => product.stock < product.minStock).length;
