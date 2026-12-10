@@ -1,0 +1,27 @@
+{
+  "projectId": "weighty-sphinx-zdrm3",
+  "firestore": {
+    "databaseId": "ai-studio-94412476-5f04-4a9d-bf95-eabf08efcfa7",
+    "rulesFile": "firestore.rules",
+    "defaultAccess": "deny",
+    "requireVerifiedEmail": true,
+    "responsableEmail": "juanangelgarciajimenez4@gmail.com",
+    "collections": {
+      "users": {
+        "documentId": "auth.uid",
+        "fields": ["uid", "email", "name", "role", "active", "createdAt"],
+        "roleValues": ["responsable", "camarero"],
+        "roleEscalation": "responsable is computed from the verified auth email and cannot be assigned by clients"
+      },
+      "staff_directory": { "documentId": "auth.uid", "fields": ["uid", "email", "name", "role", "active"] },
+      "products": {
+        "fields": ["name", "barcode", "photo", "category", "unit", "stock", "minStock", "recommended", "location", "notes"],
+        "stockMinimum": 0,
+        "fullEdits": "responsable only"
+      },
+      "movements": { "immutable": true, "fields": ["productId", "productName", "type", "quantity", "before", "after", "createdAt", "userId", "userEmail"] },
+      "events": { "fields": ["type", "name", "date", "attendees", "notes", "items", "createdBy", "createdAt", "reviewed"] },
+      "tasks": { "fields": ["title", "priority", "assignee", "completed", "completedAt", "completionNotes", "createdBy", "createdAt"] }
+    }
+  }
+}

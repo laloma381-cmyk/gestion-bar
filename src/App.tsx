@@ -1,0 +1,754 @@
+import { useEffect, useRef, useState } from 'react';
+import type { FormEvent, ReactNode } from 'react';
+import {
+  getRedirectResult,
+  GoogleAuthProvider,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  updateProfile,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  getDoc,
+  onSnapshot,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  writeBatch,
+  where,
+} from 'firebase/firestore';
+import {
+  createUserWithEmailAndPassword as createSecondaryUser,
+  getAuth as getSecondaryAuth,
+  sendEmailVerification as sendSecondaryVerification,
+  signOut as signOutSecondary,
+} from 'firebase/auth';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { Html5Qrcode } from 'html5-qrcode';
+import {
+  Activity, AlertTriangle, Archive, Barcode, Beer, Check, CheckCircle2, ClipboardList,
+  Copy, Download, FileDown, Filter, LayoutDashboard, LogOut, Minus, Package, Plus,
+  Search, Settings, Shield, ShoppingCart, Trash2, Upload, UserPlus, Users,
+  X,
+} from 'lucide-react';
+import { auth, db, firebaseConfig } from './firebase';
+
+const OWNER_EMAIL = 'juanangelgarciajimenez4@gmail.com';
+const units = ['caja', 'botella', 'barril', 'unidad', 'paquete', 'lata'] as const;
+const locations = ['Almacén', 'Cámara', 'Barra', 'Botellero', 'Terraza', 'Otro'] as const;
+const eventTypes = ['Boda', 'Comunión', 'Bautizo', 'Celebración', 'Comida de empresa', 'Otro'] as const;
+type Role = 'responsable' | 'camarero';
+type Product = {
+  id: string; name: string; barcode: string; photo?: string; category: string; unit: string;
+  stock: number; minStock: number; recommended: number; location: string; notes?: string;
+  updatedAt?: { toDate?: () => Date }; updatedBy?: string;
+};
+type Staff = { uid: string; email: string; name: string; role: Role; active: boolean };
+type Movement = {
+  id: string; productId: string; productName: string; type: 'entrada' | 'salida' | 'ajuste' | 'evento';
+  quantity: number; before: number; after: number; createdAt?: { toDate?: () => Date };
+  userId: string; userEmail: string; eventName?: string;
+};
+type BarEvent = {
+  id: string; type: string; name: string; date: string; attendees: number; notes: string;
+  items: { productId: string; name: string; quantity: number; before: number; after: number }[];
+  reviewed: boolean; createdBy: string; createdAt?: { toDate?: () => Date };
+};
+type BarTask = {
+  id: string; title: string; priority: 'normal' | 'alta'; assignee: string;
+  completed: boolean; completedAt?: { toDate?: () => Date }; completionNotes?: string;
+  createdBy: string; createdAt?: { toDate?: () => Date };
+};
+type ProductDraft = Omit<Product, 'id'>;
+type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> };
+
+function stamp(value?: { toDate?: () => Date } | string) {
+  if (!value) return '—';
+  const date = typeof value === 'string' ? new Date(`${value}T00:00:00`) : value.toDate?.();
+  return date ? date.toLocaleString('es-ES', { dateStyle: 'short', timeStyle: typeof value === 'string' ? undefined : 'short' }) : '—';
+}
+function explain(error: unknown) {
+  return error instanceof Error ? error.message.replace('Firebase: ', '') : 'No se pudo completar la operación.';
+}
+function downloadFile(name: string, content: string, type = 'application/json') {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url; anchor.download = name; anchor.click();
+  URL.revokeObjectURL(url);
+}
+function csvCell(value: unknown) { return `"${String(value ?? '').replaceAll('"', '""')}"`; }
+
+function PWAInstallButton({ compact = false }: { compact?: boolean }) {
+  const [prompt, setPrompt] = useState<InstallPrompt | null>(null);
+  const [iosHelp, setIosHelp] = useState(false);
+  useEffect(() => {
+    const handler = (event: Event) => { event.preventDefault(); setPrompt(event as InstallPrompt); };
+    window.addEventListener('beforeinstallprompt', handler);
+    return () => window.removeEventListener('beforeinstallprompt', handler);
+  }, []);
+  const install = async () => {
+    if (!prompt) { setIosHelp(true); return; }
+    await prompt.prompt();
+    await prompt.userChoice;
+    setPrompt(null);
+  };
+  return <>
+    <button className={compact ? 'icon-button' : 'button button-soft'} onClick={install} aria-label="Instalar aplicación">
+      <Download size={18}/>{!compact && <span>Instalar app</span>}
+    </button>
+    {iosHelp && <Modal title="Instalar CONTROL BAR en iPhone" onClose={() => setIosHelp(false)}>
+      <ol className="steps"><li>Abre esta página en <b>Safari</b>.</li><li>Toca el botón <b>Compartir</b> (el cuadrado con flecha).</li><li>Elige <b>Añadir a pantalla de inicio</b> y confirma.</li></ol>
+      <button className="button button-primary full" onClick={() => setIosHelp(false)}>Entendido</button>
+    </Modal>}
+  </>;
+}
+
+function Modal({ title, children, onClose, wide = false }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <section className={`modal ${wide ? 'modal-wide' : ''}`} role="dialog" aria-modal="true" aria-label={title}>
+      <header className="modal-head"><h2>{title}</h2><button className="icon-button" onClick={onClose} aria-label="Cerrar"><X/></button></header>
+      {children}
+    </section>
+  </div>;
+}
+
+function Scanner({ onScan, onClose }: { onScan: (code: string) => void; onClose: () => void }) {
+  const scanner = useRef<Html5Qrcode | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const instance = new Html5Qrcode('barcode-scanner');
+    scanner.current = instance;
+    instance.start({ facingMode: 'environment' }, { fps: 12, qrbox: { width: 250, height: 150 } },
+      (value) => { onScan(value); void instance.stop().catch(() => undefined); },
+      () => undefined,
+    ).catch((reason: unknown) => setError(explain(reason)));
+    return () => { if (instance.isScanning) void instance.stop().catch(() => undefined); };
+  }, [onScan]);
+  return <Modal title="Escanear código de barras" onClose={onClose}>
+    <div id="barcode-scanner" className="scanner-window"/>
+    {error && <p className="notice notice-error">{error}. Comprueba que has permitido el acceso a la cámara.</p>}
+    <p className="muted small">Apunta la cámara trasera al código del producto.</p>
+  </Modal>;
+}
+
+function Login() {
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [name, setName] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault(); setBusy(true); setMessage('');
+    try {
+      if (mode === 'register') {
+        const registrationApp = initializeApp(firebaseConfig, `registration-${Date.now()}`);
+        const registrationAuth = getSecondaryAuth(registrationApp);
+        try {
+          const credential = await createSecondaryUser(registrationAuth, email.trim(), password);
+          if (name.trim()) await updateProfile(credential.user, { displayName: name.trim() });
+          await sendSecondaryVerification(credential.user);
+        } finally {
+          await signOutSecondary(registrationAuth);
+          await deleteApp(registrationApp);
+        }
+        setMessage('Cuenta creada. Confirma el enlace que enviamos a tu correo y vuelve a iniciar sesión.');
+      } else {
+        await signInWithEmailAndPassword(auth, email.trim(), password);
+      }
+    } catch (error) { setMessage(explain(error)); } finally { setBusy(false); }
+  };
+  const google = async () => {
+    setBusy(true); setMessage('');
+    try {
+      const provider = new GoogleAuthProvider();
+      try {
+        await signInWithPopup(auth, provider);
+      } catch (error) {
+        const code = error instanceof Error && 'code' in error ? String((error as Error & { code?: string }).code) : '';
+        if (code === 'auth/popup-blocked') {
+          await signInWithRedirect(auth, provider);
+        } else throw error;
+      }
+    } catch (error) { setMessage(explain(error)); setBusy(false); }
+  };
+  return <main className="login-screen">
+    <div className="login-card">
+      <div className="brand-mark"><Beer size={33}/></div>
+      <p className="eyebrow">GESTIÓN DIARIA</p><h1>CONTROL BAR</h1>
+      <p className="muted">Almacén, eventos y tareas en un solo lugar.</p>
+      {message && <div className={message.startsWith('Cuenta creada') ? 'notice notice-success' : 'notice notice-error'}>{message}</div>}
+      <form className="stack" onSubmit={submit}>
+        {mode === 'register' && <Field label="Nombre"><input required value={name} onChange={(e) => setName(e.target.value)} autoComplete="name"/></Field>}
+        <Field label="Correo electrónico"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email"/></Field>
+        <Field label="Contraseña"><input required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === 'register' ? 'new-password' : 'current-password'}/></Field>
+        <button className="button button-primary full" disabled={busy}>{busy ? 'Un momento…' : mode === 'register' ? 'Crear cuenta operativa' : 'Entrar'}</button>
+      </form>
+      <div className="divider"><span>o continúa con</span></div>
+      <button className="button button-outline full" disabled={busy} onClick={google}>G&nbsp; Continuar con Google</button>
+      <button className="text-button full" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setMessage(''); }}>
+        {mode === 'login' ? '¿Primera vez? Crear cuenta' : 'Ya tengo una cuenta'}
+      </button>
+      <PWAInstallButton/>
+      <p className="tiny muted">Al registrarte recibirás un correo para verificar tu dirección.</p>
+    </div>
+  </main>;
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="field"><span>{label}</span>{children}</label>;
+}
+
+function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [staff, setStaff] = useState<Staff | null>(null);
+  const [booting, setBooting] = useState(true);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [movements, setMovements] = useState<Movement[]>([]);
+  const [events, setEvents] = useState<BarEvent[]>([]);
+  const [tasks, setTasks] = useState<BarTask[]>([]);
+  const [directory, setDirectory] = useState<Staff[]>([]);
+  const [tab, setTab] = useState('inventory');
+  const [toast, setToast] = useState('');
+  const [globalError, setGlobalError] = useState('');
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scanCode, setScanCode] = useState('');
+  const [productDialog, setProductDialog] = useState<Product | null | false>(false);
+  const [eventDialog, setEventDialog] = useState(false);
+  const [editingEvent, setEditingEvent] = useState<BarEvent | null>(null);
+  const [taskDialog, setTaskDialog] = useState(false);
+  const [search, setSearch] = useState('');
+  const [filterLow, setFilterLow] = useState(false);
+  const [taskFilter, setTaskFilter] = useState('pendientes');
+  const [movementFilter, setMovementFilter] = useState('');
+  const isOwner = user?.email?.toLowerCase() === OWNER_EMAIL;
+
+  const notify = (text: string) => { setToast(text); window.setTimeout(() => setToast(''), 3500); };
+  const bootstrap = async (current: User) => {
+    if (!current.emailVerified || !current.email) {
+      await signOut(auth);
+      throw new Error('Verifica tu correo electrónico antes de acceder.');
+    }
+    const userRef = doc(db, 'users', current.uid);
+    const existing = await getDoc(userRef);
+    if (!existing.exists()) {
+      const role: Role = current.email.toLowerCase() === OWNER_EMAIL ? 'responsable' : 'camarero';
+      const profile = { uid: current.uid, email: current.email, name: current.displayName || current.email.split('@')[0], role, active: true, createdAt: serverTimestamp() };
+      await setDoc(userRef, profile);
+      await setDoc(doc(db, 'staff_directory', current.uid), {
+        uid: current.uid, email: current.email, name: profile.name, role, active: true, createdAt: serverTimestamp(),
+      });
+    } else {
+      const stored = existing.data();
+      if (stored.active !== true) { await signOut(auth); throw new Error('Tu cuenta está desactivada. Contacta con la persona responsable.'); }
+    }
+  };
+
+  useEffect(() => {
+    void getRedirectResult(auth).catch((error: unknown) => setGlobalError(explain(error)));
+    return auth.onAuthStateChanged((current) => {
+      if (!current) { setUser(null); setStaff(null); setBooting(false); return; }
+      void (async () => {
+        try {
+          await current.reload();
+          await bootstrap(current);
+          setUser(auth.currentUser);
+        } catch (error) {
+          setGlobalError(explain(error)); setUser(null); setStaff(null);
+          if (auth.currentUser) await signOut(auth);
+        } finally { setBooting(false); }
+      })();
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!user || !user.emailVerified) return;
+    const unsubscribers = [
+      onSnapshot(doc(db, 'users', user.uid), (snapshot) => {
+        if (!snapshot.exists() || snapshot.data().active !== true) {
+          setGlobalError('Tu cuenta ha sido desactivada.'); void signOut(auth); return;
+        }
+        setStaff(snapshot.data() as Staff);
+      }, (error) => {
+        setGlobalError(explain(error));
+        if (error.code === 'permission-denied') {
+          setGlobalError('La cuenta ya no tiene acceso activo.');
+          void signOut(auth);
+        }
+      }),
+      onSnapshot(collection(db, 'products'), (snapshot) => setProducts(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as Product))), (error) => setGlobalError(explain(error))),
+      onSnapshot(collection(db, 'events'), (snapshot) => setEvents(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as BarEvent)).sort((a, b) => b.date.localeCompare(a.date))), (error) => setGlobalError(explain(error))),
+      onSnapshot(collection(db, 'tasks'), (snapshot) => setTasks(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as BarTask)).sort((a, b) => Number(a.completed) - Number(b.completed))), (error) => setGlobalError(explain(error))),
+    ];
+    const movementQuery = isOwner ? collection(db, 'movements') : query(collection(db, 'movements'), where('userId', '==', user.uid));
+    unsubscribers.push(onSnapshot(movementQuery, (snapshot) => setMovements(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as Movement)).sort((a, b) => (b.createdAt?.toDate?.().getTime() ?? 0) - (a.createdAt?.toDate?.().getTime() ?? 0))), (error) => setGlobalError(explain(error))));
+    unsubscribers.push(onSnapshot(collection(db, 'staff_directory'), (snapshot) => setDirectory(snapshot.docs.map((item) => ({ uid: item.id, ...item.data() } as Staff))), (error) => setGlobalError(explain(error))));
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+  }, [user, isOwner]);
+
+  const activeStaff = staff ?? (user ? { uid: user.uid, email: user.email ?? '', name: user.displayName ?? '', role: isOwner ? 'responsable' : 'camarero', active: true } as Staff : null);
+
+  if (booting) return <div className="loading-screen"><div className="spinner"/><span>Conectando con CONTROL BAR…</span></div>;
+  if (!user) return <><Login/>{globalError && <div className="toast toast-error">{globalError}</div>}</>;
+
+  const changeStock = async (product: Product, change: number, exact?: number) => {
+    if (change === 0 && exact === undefined) return;
+    try {
+      const productRef = doc(db, 'products', product.id);
+      const movementRef = doc(collection(db, 'movements'));
+      await runTransaction(db, async (transaction) => {
+        const snapshot = await transaction.get(productRef);
+        if (!snapshot.exists()) throw new Error('El producto ya no existe.');
+        const current = snapshot.data() as ProductDraft;
+        const nextStock = exact === undefined ? current.stock + change : exact;
+        if (!Number.isFinite(nextStock) || nextStock < 0 || nextStock > 1000000) throw new Error('El stock debe estar entre 0 y 1.000.000.');
+        const delta = Math.abs(nextStock - current.stock);
+        if (!delta) return;
+        transaction.update(productRef, { stock: nextStock, updatedAt: serverTimestamp(), updatedBy: user.uid });
+        transaction.set(movementRef, {
+          productId: product.id, productName: current.name, type: exact === undefined ? (change > 0 ? 'entrada' : 'salida') : 'ajuste',
+          quantity: delta, before: current.stock, after: nextStock, createdAt: serverTimestamp(), userId: user.uid, userEmail: user.email,
+        });
+      });
+      notify('Stock actualizado.');
+    } catch (error) { setGlobalError(explain(error)); }
+  };
+
+  const saveProduct = async (draft: ProductDraft, original: Product | null) => {
+    try {
+      if (draft.barcode && products.some((item) => item.barcode === draft.barcode && item.id !== original?.id)) {
+        throw new Error('Ya hay un producto registrado con ese código de barras.');
+      }
+      const productRef = original ? doc(db, 'products', original.id) : doc(collection(db, 'products'));
+      const movementRef = doc(collection(db, 'movements'));
+      await runTransaction(db, async (transaction) => {
+        const existing = original ? await transaction.get(productRef) : null;
+        if (original && !existing?.exists()) throw new Error('El producto ya no existe.');
+        const before = Number(existing?.data()?.stock ?? 0);
+        transaction.set(productRef, {
+          ...draft, ...(original ? {} : { createdAt: serverTimestamp() }),
+          updatedAt: serverTimestamp(), updatedBy: user.uid,
+        }, { merge: Boolean(original) });
+        if (draft.stock !== before) {
+          transaction.set(movementRef, {
+            productId: productRef.id, productName: draft.name,
+            type: draft.stock > before ? 'entrada' : 'ajuste', quantity: Math.abs(draft.stock - before),
+            before, after: draft.stock, createdAt: serverTimestamp(), userId: user.uid, userEmail: user.email,
+          });
+        }
+      });
+      setProductDialog(false); setScanCode(''); notify(original ? 'Producto actualizado.' : 'Producto registrado.');
+    } catch (error) { setGlobalError(explain(error)); throw error; }
+  };
+
+  const handleScan = (code: string) => {
+    setScannerOpen(false); setScanCode(code);
+    const found = products.find((product) => product.barcode === code);
+    if (found) {
+      setSearch(code);
+      notify(`Producto encontrado: ${found.name}. Ajusta el stock en la lista.`);
+    } else {
+      setProductDialog(null);
+      notify(`Código ${code}: completa los datos para registrarlo.`);
+    }
+  };
+
+  const saveEvent = async (data: { type: string; name: string; date: string; attendees: number; notes: string; items: { productId: string; quantity: number }[] }) => {
+    const eventRef = doc(collection(db, 'events'));
+    try {
+      await runTransaction(db, async (transaction) => {
+        const unique = new Set(data.items.map((item) => item.productId));
+        if (unique.size !== data.items.length) throw new Error('No repitas un producto en el evento.');
+        const refs = data.items.map((item) => doc(db, 'products', item.productId));
+        const snapshots = await Promise.all(refs.map((ref) => transaction.get(ref)));
+        const calculated: BarEvent['items'] = [];
+        for (let index = 0; index < data.items.length; index += 1) {
+          const input = data.items[index]; const snapshot = snapshots[index];
+          if (!snapshot.exists()) throw new Error('Uno de los productos ya no existe.');
+          if (!Number.isInteger(input.quantity) || input.quantity <= 0) throw new Error('Las cantidades deben ser números enteros mayores que cero.');
+          const product = snapshot.data() as ProductDraft;
+          if (product.stock < input.quantity) throw new Error(`Stock insuficiente de ${product.name} (${product.stock} disponible).`);
+          calculated.push({ productId: input.productId, name: product.name, quantity: input.quantity, before: product.stock, after: product.stock - input.quantity });
+        }
+        calculated.forEach((item, index) => {
+          transaction.update(refs[index], { stock: item.after, updatedAt: serverTimestamp(), updatedBy: user.uid });
+          transaction.set(doc(collection(db, 'movements')), {
+            productId: item.productId, productName: item.name, type: 'evento', quantity: item.quantity, before: item.before, after: item.after,
+            createdAt: serverTimestamp(), userId: user.uid, userEmail: user.email, eventName: data.name,
+          });
+        });
+        transaction.set(eventRef, { ...data, items: calculated, reviewed: false, createdBy: user.uid, createdAt: serverTimestamp() });
+      });
+      setEventDialog(false); notify('Evento guardado y stock descontado.');
+    } catch (error) { setGlobalError(explain(error)); throw error; }
+  };
+
+  const createTask = async (data: { title: string; priority: 'normal' | 'alta'; assignee: string }) => {
+    try {
+      await setDoc(doc(collection(db, 'tasks')), { ...data, completed: false, createdBy: user.uid, createdAt: serverTimestamp() });
+      setTaskDialog(false); notify('Tarea asignada.');
+    } catch (error) { setGlobalError(explain(error)); }
+  };
+
+  const doSignOut = async () => { await signOut(auth); setTab('inventory'); };
+  const nav = [
+    { id: 'inventory', label: 'Almacén', icon: Package },
+    { id: 'order', label: 'Pedido', icon: ShoppingCart },
+    { id: 'events', label: 'Eventos', icon: Beer },
+    { id: 'tasks', label: 'Tareas', icon: ClipboardList },
+    { id: 'activity', label: isOwner ? 'Panel' : 'Actividad', icon: isOwner ? LayoutDashboard : Activity },
+  ];
+
+  return <div className="app-shell">
+    <header className="topbar">
+      <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setTab('inventory'); }}><span className="brand-mark small-mark"><Beer size={20}/></span><span>CONTROL BAR</span></a>
+      <div className="top-actions"><span className="user-chip"><span className="avatar">{(activeStaff?.name || activeStaff?.email || 'C').charAt(0).toUpperCase()}</span><span className="user-chip-name">{activeStaff?.name || activeStaff?.email}</span></span><PWAInstallButton compact/><button className="icon-button" onClick={() => void doSignOut()} aria-label="Cerrar sesión"><LogOut size={19}/></button></div>
+    </header>
+    <main className="main-content">
+      {globalError && <div className="notice notice-error global-notice"><AlertTriangle size={18}/><span>{globalError}</span><button className="icon-button" onClick={() => setGlobalError('')} aria-label="Cerrar"><X size={16}/></button></div>}
+      {tab === 'inventory' && <section>
+        <PageHeading eyebrow="CONTROL DE EXISTENCIAS" title="Almacén" description="Consulta y actualiza el stock al momento." action={<><button className="button button-outline" onClick={() => setScannerOpen(true)}><Barcode size={18}/>Escanear</button>{isOwner && <button className="button button-primary" onClick={() => setProductDialog(null)}><Plus size={19}/>Nuevo producto</button>}</>}/>
+        <div className="toolbar"><label className="searchbox"><Search size={18}/><input placeholder="Buscar nombre, código o categoría" value={search} onChange={(e) => setSearch(e.target.value)}/></label>
+          <button className={`button ${filterLow ? 'button-warning' : 'button-outline'}`} onClick={() => setFilterLow(!filterLow)}><Filter size={17}/>Bajo mínimo{products.filter((p) => p.stock < p.minStock).length > 0 && <span className="count-badge">{products.filter((p) => p.stock < p.minStock).length}</span>}</button>
+        </div>
+        {products.length === 0 ? <Empty icon={<Package/>} title="Tu almacén está vacío" text={isOwner ? 'Registra el primer producto para empezar a controlar existencias.' : 'La persona responsable aún no ha registrado productos.'} action={isOwner ? <button className="button button-primary" onClick={() => setProductDialog(null)}><Plus size={18}/>Añadir producto</button> : undefined}/> :
+          <div className="product-list">{products.filter((p) => (!filterLow || p.stock < p.minStock) && `${p.name} ${p.barcode} ${p.category}`.toLowerCase().includes(search.toLowerCase())).map((product) =>
+            <ProductCard key={product.id} product={product} isOwner={isOwner} onChange={changeStock} onEdit={() => setProductDialog(product)} onDelete={async () => {
+              if (window.confirm(`¿Eliminar ${product.name}? El historial de movimientos se conservará.`)) {
+                try { await deleteDoc(doc(db, 'products', product.id)); notify('Producto eliminado.'); } catch (error) { setGlobalError(explain(error)); }
+              }
+            }}/>)}</div>}
+      </section>}
+      {tab === 'order' && <OrderPage products={products} notify={notify}/>}
+      {tab === 'events' && <section>
+        <PageHeading eyebrow="CELEBRACIONES" title="Eventos" description="Registra consumos especiales y descuenta existencias de forma atómica." action={<button className="button button-primary" onClick={() => setEventDialog(true)}><Plus size={18}/>Nuevo evento</button>}/>
+        {events.length ? <div className="event-list">{events.map((event) => <article className="event-card" key={event.id}>
+          <div className="event-icon"><Beer/></div><div className="event-body"><div className="event-title-row"><div><span className="tag">{event.type}</span><h3>{event.name}</h3></div><span className={`tag ${event.reviewed ? 'tag-green' : 'tag-amber'}`}>{event.reviewed ? 'Revisado' : 'Pendiente de revisión'}</span></div>
+            <p className="muted">{stamp(event.date)} · {event.attendees} asistentes{event.notes ? ` · ${event.notes}` : ''}</p>
+            <div className="event-items">{event.items?.map((item) => <span key={item.productId}>{item.name}: {item.quantity} <span className="muted">({item.before} → {item.after})</span></span>)}</div>
+            {isOwner && <div className="inline-actions"><button className="button button-small button-outline" onClick={() => setEditingEvent(event)}><Settings size={15}/>Editar</button><button className="button button-small button-outline" onClick={async () => { try { await setDoc(doc(db, 'events', event.id), { reviewed: !event.reviewed }, { merge: true }); } catch (error) { setGlobalError(explain(error)); } }}>{event.reviewed ? 'Quitar revisión' : 'Marcar revisado'}</button><button className="icon-button danger" onClick={async () => { if (window.confirm('¿Eliminar este evento? Los movimientos de stock se conservarán.')) { try { await deleteDoc(doc(db, 'events', event.id)); } catch (error) { setGlobalError(explain(error)); } } }} aria-label="Eliminar evento"><Trash2 size={17}/></button></div>}
+          </div></article>)}</div> : <Empty icon={<Beer/>} title="Todavía no hay eventos" text="Registra bodas, celebraciones y consumos especiales."/>}
+      </section>}
+      {tab === 'tasks' && <TasksPage tasks={tasks} staff={directory} user={user} isOwner={isOwner} filter={taskFilter} setFilter={setTaskFilter} onNew={() => setTaskDialog(true)} notify={notify} onError={(error) => setGlobalError(explain(error))}/>}
+      {tab === 'activity' && <ActivityPage isOwner={isOwner} user={user} products={products} movements={movements} directory={directory} movementFilter={movementFilter} setMovementFilter={setMovementFilter} onNotify={notify} onError={(error) => setGlobalError(explain(error))}/>}
+    </main>
+    <nav className="bottom-nav" aria-label="Navegación principal">{nav.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? 'nav-item active' : 'nav-item'} onClick={() => { setTab(id); setGlobalError(''); }}><Icon size={21}/><span>{label}</span></button>)}</nav>
+    {scannerOpen && <Scanner onScan={handleScan} onClose={() => setScannerOpen(false)}/>}
+    {productDialog !== false && <ProductEditor product={productDialog} initialCode={scanCode} onClose={() => { setProductDialog(false); setScanCode(''); }} onSave={saveProduct}/>}
+    {eventDialog && <EventEditor products={products} onClose={() => setEventDialog(false)} onSave={saveEvent}/>}
+    {editingEvent && <EventMetadataEditor event={editingEvent} onClose={() => setEditingEvent(null)} onSave={async (changes) => {
+      try { await setDoc(doc(db, 'events', editingEvent.id), changes, { merge: true }); setEditingEvent(null); notify('Evento actualizado.'); }
+      catch (error) { setGlobalError(explain(error)); throw error; }
+    }}/>}
+    {taskDialog && <TaskEditor staff={directory} currentUid={user.uid} onClose={() => setTaskDialog(false)} onSave={createTask}/>}
+    {toast && <div className="toast"><CheckCircle2 size={18}/>{toast}</div>}
+  </div>;
+}
+
+function PageHeading({ eyebrow, title, description, action }: { eyebrow: string; title: string; description: string; action?: ReactNode }) {
+  return <div className="page-heading"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p className="muted">{description}</p></div><div className="heading-actions">{action}</div></div>;
+}
+function Empty({ icon, title, text, action }: { icon: ReactNode; title: string; text: string; action?: ReactNode }) {
+  return <div className="empty-state"><span className="empty-icon">{icon}</span><h3>{title}</h3><p className="muted">{text}</p>{action}</div>;
+}
+
+function ProductCard({ product, isOwner, onChange, onEdit, onDelete }: {
+  product: Product; isOwner: boolean; onChange: (product: Product, change: number, exact?: number) => Promise<void>;
+  onEdit: () => void; onDelete: () => void;
+}) {
+  const [exact, setExact] = useState(String(product.stock));
+  const low = product.stock < product.minStock;
+  return <article className="product-card">
+    <div className="product-photo">{product.photo ? <img src={product.photo} alt=""/> : <Package size={23}/>}</div>
+    <div className="product-info"><div className="product-title"><h3>{product.name}</h3><span className={`tag ${low ? 'tag-amber' : 'tag-green'}`}>{low ? 'Bajo mínimo' : 'En stock'}</span></div>
+      <p className="muted product-meta">{product.category || 'Sin categoría'} · {product.location} · {product.unit}{product.barcode && ` · ${product.barcode}`}</p>
+      {product.notes && <p className="product-notes">{product.notes}</p>}
+      <div className="stock-row"><div className="stock-stat"><strong>{product.stock}</strong><span>disponible</span></div><span className="stock-min">Mínimo: {product.minStock}</span>
+        <div className="stock-controls"><button className="stock-button" aria-label={`Restar ${product.name}`} disabled={product.stock <= 0} onClick={() => void onChange(product, -1)}><Minus size={19}/></button><button className="stock-button stock-plus" aria-label={`Sumar ${product.name}`} onClick={() => void onChange(product, 1)}><Plus size={19}/></button></div>
+      </div>
+      <div className="product-footer"><span className="muted tiny">Actualizado: {stamp(product.updatedAt)}</span><div className="stock-adjust"><label htmlFor={`exact-${product.id}`}>Ajustar:</label><input id={`exact-${product.id}`} type="number" min="0" max="1000000" inputMode="numeric" value={exact} onChange={(e) => setExact(e.target.value)}/><button className="button button-small button-outline" onClick={() => void onChange(product, 0, Number(exact))}>Aplicar</button></div>
+        {isOwner && <div className="inline-actions"><button className="button button-small button-outline" onClick={onEdit}><Settings size={15}/>Editar ficha</button><button className="icon-button danger" onClick={onDelete} aria-label={`Eliminar ${product.name}`}><Trash2 size={17}/></button></div>}
+      </div>
+    </div>
+  </article>;
+}
+
+function ProductEditor({ product, initialCode, onClose, onSave }: {
+  product: Product | null; initialCode: string; onClose: () => void; onSave: (draft: ProductDraft, original: Product | null) => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  const [draft, setDraft] = useState<ProductDraft>({
+    name: product?.name ?? '', barcode: product?.barcode ?? initialCode, photo: product?.photo ?? '',
+    category: product?.category ?? '', unit: product?.unit ?? 'unidad', stock: product?.stock ?? 0,
+    minStock: product?.minStock ?? 0, recommended: product?.recommended ?? 0, location: product?.location ?? 'Almacén', notes: product?.notes ?? '',
+  });
+  const update = (key: keyof ProductDraft, value: string | number) => setDraft((current) => ({ ...current, [key]: value }));
+  const image = async (file?: File) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { setError('Selecciona un archivo de imagen.'); return; }
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 800 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas'); canvas.width = Math.round(bitmap.width * scale); canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    update('photo', canvas.toDataURL('image/jpeg', 0.75));
+  };
+  const submit = async (event: FormEvent) => {
+    event.preventDefault(); setError('');
+    if (!draft.name.trim() || draft.stock < 0 || draft.minStock < 0 || draft.recommended < 0) { setError('Revisa el nombre y las cantidades, que deben ser cero o mayores.'); return; }
+    setBusy(true);
+    try { await onSave({ ...draft, name: draft.name.trim(), barcode: draft.barcode.trim(), category: draft.category.trim() }, product); }
+    catch (reason) { setError(explain(reason)); } finally { setBusy(false); }
+  };
+  return <Modal title={product ? 'Editar producto' : 'Registrar producto'} onClose={onClose} wide>
+    <form className="form-grid" onSubmit={submit}>
+      {error && <div className="notice notice-error form-full">{error}</div>}
+      <Field label="Nombre"><input required maxLength={100} value={draft.name} onChange={(e) => update('name', e.target.value)}/></Field>
+      <Field label="Código de barras"><input value={draft.barcode} onChange={(e) => update('barcode', e.target.value)} autoComplete="off"/></Field>
+      <Field label="Categoría"><input value={draft.category} onChange={(e) => update('category', e.target.value)} placeholder="Cervezas, refrescos…"/></Field>
+      <Field label="Unidad"><select value={draft.unit} onChange={(e) => update('unit', e.target.value)}>{units.map((unit) => <option key={unit}>{unit}</option>)}</select></Field>
+      <Field label="Stock disponible"><input required type="number" min="0" max="1000000" value={draft.stock} onChange={(e) => update('stock', Number(e.target.value))}/></Field>
+      <Field label="Stock mínimo"><input required type="number" min="0" max="1000000" value={draft.minStock} onChange={(e) => update('minStock', Number(e.target.value))}/></Field>
+      <Field label="Cantidad recomendada"><input required type="number" min="0" max="1000000" value={draft.recommended} onChange={(e) => update('recommended', Number(e.target.value))}/></Field>
+      <Field label="Ubicación"><select value={draft.location} onChange={(e) => update('location', e.target.value)}>{locations.map((location) => <option key={location}>{location}</option>)}</select></Field>
+      <Field label="Foto (opcional)"><input type="file" accept="image/*" capture="environment" onChange={(e) => void image(e.target.files?.[0])}/></Field>
+      {draft.photo && <div className="photo-preview"><img src={draft.photo} alt="Vista previa"/><button type="button" className="button button-small button-outline" onClick={() => update('photo', '')}>Quitar foto</button></div>}
+      <Field label="Observaciones"><textarea rows={2} value={draft.notes} onChange={(e) => update('notes', e.target.value)}/></Field>
+      <div className="form-full modal-actions"><button type="button" className="button button-outline" onClick={onClose}>Cancelar</button><button disabled={busy} className="button button-primary">{busy ? 'Guardando…' : 'Guardar producto'}</button></div>
+    </form>
+  </Modal>;
+}
+
+function OrderPage({ products, notify }: { products: Product[]; notify: (message: string) => void }) {
+  const needed = products.filter((p) => p.stock < p.minStock);
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const amount = (product: Product) => quantities[product.id] ?? Math.max(product.recommended, product.minStock - product.stock);
+  const text = needed.map((p) => `• ${p.name}: ${amount(p)} ${p.unit} (disponible ${p.stock}, mínimo ${p.minStock})`).join('\n');
+  const exportCsv = () => {
+    const rows = [['Producto', 'Disponible', 'Mínimo', 'Déficit', 'Cantidad a pedir', 'Unidad', 'Actualizado'], ...needed.map((p) => [p.name, p.stock, p.minStock, p.minStock - p.stock, amount(p), p.unit, stamp(p.updatedAt)])];
+    downloadFile('pedido-proveedor.csv', rows.map((row) => row.map(csvCell).join(',')).join('\n'), 'text/csv;charset=utf-8');
+  };
+  return <section><PageHeading eyebrow="REPOSICIÓN" title="Pedido al proveedor" description="Productos por debajo del stock mínimo y cantidades recomendadas." action={needed.length > 0 && <><button className="button button-outline" onClick={() => { void navigator.clipboard.writeText(text).then(() => notify('Pedido copiado.')).catch(() => notify('No se pudo copiar.')); }}><Copy size={17}/>Copiar pedido</button><button className="button button-outline" onClick={exportCsv}><FileDown size={17}/>CSV</button><button className="button button-primary" onClick={() => window.print()}>Imprimir</button></>}/>{needed.length ? <div className="table-wrap"><table><thead><tr><th>Producto</th><th>Disponible</th><th>Mínimo</th><th>Déficit</th><th>Cantidad a pedir</th><th>Actualizado</th></tr></thead><tbody>{needed.map((p) => <tr key={p.id}><td><b>{p.name}</b><small>{p.category}</small></td><td><span className="low-number">{p.stock} {p.unit}</span></td><td>{p.minStock}</td><td>{p.minStock - p.stock}</td><td><div className="quantity-input"><input aria-label={`Cantidad a pedir de ${p.name}`} type="number" min="0" value={amount(p)} onChange={(e) => setQuantities((old) => ({ ...old, [p.id]: Math.max(0, Number(e.target.value)) }))}/><span>{p.unit}</span></div></td><td>{stamp(p.updatedAt)}</td></tr>)}</tbody></table></div> : <Empty icon={<ShoppingCart/>} title="No hay reposición pendiente" text="Todos los productos están en su mínimo o por encima."/>}</section>;
+}
+
+function EventEditor({ products, onClose, onSave }: {
+  products: Product[]; onClose: () => void;
+  onSave: (data: { type: string; name: string; date: string; attendees: number; notes: string; items: { productId: string; quantity: number }[] }) => Promise<void>;
+}) {
+  const [type, setType] = useState<string>('Celebración'); const [name, setName] = useState(''); const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [attendees, setAttendees] = useState(0); const [notes, setNotes] = useState(''); const [items, setItems] = useState<Record<string, number>>({});
+  const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault(); setError('');
+    const selected = Object.entries(items).filter(([, quantity]) => quantity > 0).map(([productId, quantity]) => ({ productId, quantity }));
+    if (!selected.length) { setError('Selecciona al menos un producto consumido.'); return; }
+    setBusy(true);
+    try { await onSave({ type, name: name.trim(), date, attendees, notes: notes.trim(), items: selected }); }
+    catch (reason) { setError(explain(reason)); } finally { setBusy(false); }
+  };
+  return <Modal title="Nuevo evento" onClose={onClose} wide><form className="form-grid" onSubmit={submit}>
+    {error && <div className="notice notice-error form-full">{error}</div>}
+    <Field label="Tipo"><select value={type} onChange={(e) => setType(e.target.value)}>{eventTypes.map((option) => <option key={option}>{option}</option>)}</select></Field>
+    <Field label="Nombre"><input required value={name} onChange={(e) => setName(e.target.value)} placeholder="Ej. Boda de Ana y Luis"/></Field>
+    <Field label="Fecha"><input required type="date" value={date} onChange={(e) => setDate(e.target.value)}/></Field>
+    <Field label="Asistentes"><input type="number" min="0" step="1" value={attendees} onChange={(e) => setAttendees(Math.max(0, Number(e.target.value)))}/></Field>
+    <Field label="Observaciones"><textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)}/></Field>
+    <div className="form-full"><h3 className="section-label">Productos consumidos</h3>{products.length ? <div className="consumption-list">{products.map((p) => <label className="consumption-row" key={p.id}><input type="checkbox" checked={(items[p.id] ?? 0) > 0} onChange={(e) => setItems((old) => ({ ...old, [p.id]: e.target.checked ? 1 : 0 }))}/><span className="consumption-name">{p.name}<small>Stock: {p.stock} {p.unit}</small></span><input aria-label={`Cantidad de ${p.name}`} type="number" min="0" max={p.stock} disabled={(items[p.id] ?? 0) === 0} value={items[p.id] ?? 0} onChange={(e) => setItems((old) => ({ ...old, [p.id]: Number(e.target.value) }))}/></label>)}</div> : <p className="muted">Primero registra productos en el almacén.</p>}</div>
+    <div className="form-full modal-actions"><button type="button" className="button button-outline" onClick={onClose}>Cancelar</button><button className="button button-primary" disabled={busy || products.length === 0}>{busy ? 'Guardando…' : 'Guardar y descontar stock'}</button></div>
+  </form></Modal>;
+}
+
+function EventMetadataEditor({ event, onClose, onSave }: {
+  event: BarEvent; onClose: () => void;
+  onSave: (changes: Pick<BarEvent, 'type' | 'name' | 'date' | 'attendees' | 'notes'>) => Promise<void>;
+}) {
+  const [type, setType] = useState(event.type); const [name, setName] = useState(event.name);
+  const [date, setDate] = useState(event.date); const [attendees, setAttendees] = useState(event.attendees);
+  const [notes, setNotes] = useState(event.notes); const [busy, setBusy] = useState(false); const [error, setError] = useState('');
+  return <Modal title="Editar evento" onClose={onClose}><form className="stack" onSubmit={async (formEvent) => {
+    formEvent.preventDefault(); setBusy(true); setError('');
+    try { await onSave({ type, name: name.trim(), date, attendees, notes: notes.trim() }); }
+    catch (reason) { setError(explain(reason)); } finally { setBusy(false); }
+  }}>
+    <div className="notice notice-info">Los productos y movimientos originales se conservan; esta edición solo cambia los datos del evento.</div>
+    {error && <div className="notice notice-error">{error}</div>}
+    <Field label="Tipo"><select value={type} onChange={(e) => setType(e.target.value)}>{eventTypes.map((option) => <option key={option}>{option}</option>)}</select></Field>
+    <Field label="Nombre"><input required value={name} onChange={(e) => setName(e.target.value)}/></Field>
+    <Field label="Fecha"><input required type="date" value={date} onChange={(e) => setDate(e.target.value)}/></Field>
+    <Field label="Asistentes"><input type="number" min="0" step="1" value={attendees} onChange={(e) => setAttendees(Math.max(0, Number(e.target.value)))}/></Field>
+    <Field label="Observaciones"><textarea rows={3} value={notes} onChange={(e) => setNotes(e.target.value)}/></Field>
+    <div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose}>Cancelar</button><button className="button button-primary" disabled={busy}>{busy ? 'Guardando…' : 'Guardar cambios'}</button></div>
+  </form></Modal>;
+}
+
+function TasksPage({ tasks, staff, user, isOwner, filter, setFilter, onNew, notify, onError }: {
+  tasks: BarTask[]; staff: Staff[]; user: User; isOwner: boolean; filter: string; setFilter: (filter: string) => void;
+  onNew: () => void; notify: (message: string) => void; onError: (error: unknown) => void;
+}) {
+  const shown = tasks.filter((task) => filter === 'pendientes' ? !task.completed : filter === 'completadas' ? task.completed : (task.assignee === user.uid || task.assignee === 'team') && !task.completed);
+  const toggle = async (task: BarTask) => {
+    if (task.completed && !isOwner) return;
+    const completionNotes = task.completed ? undefined : window.prompt('Observaciones de la tarea (opcional):');
+    if (completionNotes === null) return;
+    try { await setDoc(doc(db, 'tasks', task.id), task.completed ? { completed: false, completedAt: null, completedBy: null } : { completed: true, completedAt: serverTimestamp(), completedBy: user.uid, completionNotes: completionNotes?.trim() ?? '' }, { merge: true }); notify(task.completed ? 'Tarea reabierta.' : 'Tarea completada.'); }
+    catch (error) { onError(error); }
+  };
+  const remove = async (task: BarTask) => {
+    if (!window.confirm(`¿Eliminar la tarea «${task.title}»?`)) return;
+    try { await deleteDoc(doc(db, 'tasks', task.id)); } catch (error) { onError(error); }
+  };
+  const createCalmDay = async () => {
+    const batch = writeBatch(db);
+    ['Repasar y limpiar barra', 'Reponer cámaras', 'Revisar terraza', 'Limpiar mesas', 'Preparar zona de servicio'].forEach((title) => {
+      batch.set(doc(collection(db, 'tasks')), { title, priority: 'normal', assignee: 'team', completed: false, createdBy: user.uid, createdAt: serverTimestamp() });
+    });
+    try { await batch.commit(); notify('Plantilla de día tranquilo añadida al equipo.'); }
+    catch (error) { onError(error); }
+  };
+  return <section><PageHeading eyebrow="ORGANIZACIÓN DEL EQUIPO" title="Tareas diarias" description="Reparte el trabajo y marca lo que ya está hecho." action={<><button className="button button-outline" onClick={() => void createCalmDay()}><ClipboardList size={17}/>Día tranquilo</button><button className="button button-primary" onClick={onNew}><Plus size={18}/>Nueva tarea</button></>}/>
+    <div className="filter-tabs">{[['pendientes', 'Pendientes'], ['completadas', 'Completadas'], ['mías', 'Mías']].map(([value, label]) => <button key={value} className={filter === value ? 'filter-tab selected' : 'filter-tab'} onClick={() => setFilter(value)}>{label}</button>)}</div>
+    {shown.length ? <div className="task-list">{shown.map((task) => <article className={`task-card ${task.completed ? 'task-done' : ''}`} key={task.id}>
+      <button className={`check-task ${task.completed ? 'checked' : ''}`} onClick={() => void toggle(task)} aria-label={task.completed ? 'Reabrir tarea' : 'Marcar realizada'}><Check size={18}/></button>
+      <div className="task-copy"><h3>{task.title}</h3><p className="muted">{task.assignee === 'team' ? 'Todo el equipo' : staff.find((member) => member.uid === task.assignee)?.name || 'Usuario'} · {stamp(task.createdAt)}{task.completedAt ? ` · Realizada ${stamp(task.completedAt)}` : ''}</p>{task.completionNotes && <p className="muted">{task.completionNotes}</p>}</div>
+      <span className={`tag ${task.priority === 'alta' ? 'tag-red' : 'tag-blue'}`}>{task.priority === 'alta' ? 'Prioridad alta' : 'Normal'}</span>
+      {isOwner && <button className="icon-button danger" aria-label="Eliminar tarea" onClick={() => void remove(task)}><Trash2 size={17}/></button>}
+    </article>)}</div> : <Empty icon={<ClipboardList/>} title="No hay tareas en esta vista" text="Añade tareas para organizar el trabajo diario."/>}
+  </section>;
+}
+
+function TaskEditor({ staff, currentUid, onClose, onSave }: { staff: Staff[]; currentUid: string; onClose: () => void; onSave: (data: { title: string; priority: 'normal' | 'alta'; assignee: string }) => Promise<void> }) {
+  const [title, setTitle] = useState(''); const [priority, setPriority] = useState<'normal' | 'alta'>('normal'); const [assignee, setAssignee] = useState('team'); const [busy, setBusy] = useState(false);
+  const templates = ['Limpiar barra', 'Reponer cámaras', 'Revisar terraza', 'Limpiar mesas', 'Preparar zona de servicio'];
+  return <Modal title="Nueva tarea" onClose={onClose}><form className="stack" onSubmit={async (event) => { event.preventDefault(); setBusy(true); await onSave({ title: title.trim(), priority, assignee }); setBusy(false); }}>
+    <Field label="Tarea"><input required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Describe qué hay que hacer"/></Field>
+    <div className="template-row">{templates.map((template) => <button type="button" className="chip-button" key={template} onClick={() => setTitle(template)}>{template}</button>)}</div>
+    <Field label="Prioridad"><select value={priority} onChange={(e) => setPriority(e.target.value as 'normal' | 'alta')}><option value="normal">Normal</option><option value="alta">Alta</option></select></Field>
+    <Field label="Asignar a"><select value={assignee} onChange={(e) => setAssignee(e.target.value)}><option value="team">Todo el equipo</option><option value={currentUid}>A mí</option>{staff.filter((member) => member.active && member.uid !== currentUid).map((member) => <option key={member.uid} value={member.uid}>{member.name || member.email}</option>)}</select></Field>
+    <div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose}>Cancelar</button><button className="button button-primary" disabled={busy}>{busy ? 'Guardando…' : 'Crear tarea'}</button></div>
+  </form></Modal>;
+}
+
+function ActivityPage({ isOwner, user, products, movements, directory, movementFilter, setMovementFilter, onNotify, onError }: {
+  isOwner: boolean; user: User; products: Product[]; movements: Movement[]; directory: Staff[];
+  movementFilter: string; setMovementFilter: (value: string) => void; onNotify: (message: string) => void; onError: (error: unknown) => void;
+}) {
+  const [createOpen, setCreateOpen] = useState(false); const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [name, setName] = useState('');
+  const [creating, setCreating] = useState(false);
+  const low = products.filter((p) => p.stock < p.minStock);
+  const shown = movements.filter((movement) => !movementFilter || movement.type === movementFilter || movement.userId === movementFilter);
+  const backup = async () => {
+    try {
+      const [productSnapshot, eventSnapshot, taskSnapshot, movementSnapshot, userSnapshot] = await Promise.all([
+        getDocs(collection(db, 'products')),
+        getDocs(collection(db, 'events')),
+        getDocs(collection(db, 'tasks')),
+        getDocs(collection(db, 'movements')),
+        getDocs(collection(db, 'staff_directory')),
+      ]);
+      const serial = (snap: typeof productSnapshot) => snap.docs.map((entry) => ({ id: entry.id, ...entry.data(), createdAt: entry.data().createdAt?.toDate?.()?.toISOString() ?? null, updatedAt: entry.data().updatedAt?.toDate?.()?.toISOString() ?? null }));
+      downloadFile('control-bar-backup.json', JSON.stringify({
+        exportedAt: new Date().toISOString(), products: serial(productSnapshot), events: serial(eventSnapshot), tasks: serial(taskSnapshot),
+        movements: serial(movementSnapshot), staff: serial(userSnapshot),
+      }, null, 2));
+      onNotify('Copia de seguridad descargada.');
+    } catch (error) { onError(error); }
+  };
+  const exportInventory = () => {
+    const rows = [['Nombre', 'Código', 'Categoría', 'Unidad', 'Stock', 'Mínimo', 'Recomendado', 'Ubicación', 'Observaciones'], ...products.map((p) => [p.name, p.barcode, p.category, p.unit, p.stock, p.minStock, p.recommended, p.location, p.notes])];
+    downloadFile('inventario-control-bar.csv', rows.map((row) => row.map(csvCell).join(',')).join('\n'), 'text/csv;charset=utf-8');
+  };
+  const restore = async (file?: File) => {
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text()) as { products?: Product[] };
+      if (!Array.isArray(data.products)) throw new Error('El archivo no contiene una lista de productos.');
+      if (!window.confirm(`Se restaurarán ${data.products.length} productos. Los productos con el mismo identificador se actualizarán. ¿Continuar?`)) return;
+      for (const product of data.products) {
+        if (!product.id || !product.name || !Number.isFinite(product.stock) || product.stock < 0
+          || !Number.isFinite(product.minStock) || product.minStock < 0
+          || !Number.isFinite(product.recommended) || product.recommended < 0
+          || !units.includes(product.unit as typeof units[number])
+          || !locations.includes(product.location as typeof locations[number])) {
+          throw new Error('El archivo contiene un producto no válido.');
+        }
+      }
+      for (const { id, ...product } of data.products) {
+        const productRef = doc(db, 'products', id);
+        const movementRef = doc(collection(db, 'movements'));
+        await runTransaction(db, async (transaction) => {
+          const current = await transaction.get(productRef);
+          const before = current.exists() ? Number(current.data().stock) : 0;
+          transaction.set(productRef, { ...product, updatedAt: serverTimestamp(), updatedBy: user.uid }, { merge: true });
+          if (before !== product.stock) transaction.set(movementRef, {
+            productId: id, productName: product.name, type: product.stock > before ? 'entrada' : 'ajuste',
+            quantity: Math.abs(product.stock - before), before, after: product.stock,
+            createdAt: serverTimestamp(), userId: user.uid, userEmail: user.email,
+          });
+        });
+      }
+      onNotify(`Restaurados ${data.products.length} productos.`);
+    } catch (error) { onError(error); }
+  };
+  const setActive = async (member: Staff) => {
+    const active = !member.active;
+    try {
+      await setDoc(doc(db, 'users', member.uid), { active }, { merge: true });
+      await setDoc(doc(db, 'staff_directory', member.uid), { active }, { merge: true });
+      onNotify(active ? `Cuenta de ${member.email} activada.` : `Cuenta de ${member.email} desactivada.`);
+    } catch (error) { onError(error); }
+  };
+  const createStaff = async (event: FormEvent) => {
+    event.preventDefault(); setCreating(true);
+    const secondary = initializeApp(firebaseConfig, `staff-create-${Date.now()}`);
+    const secondaryAuth = getSecondaryAuth(secondary);
+    try {
+      const credential = await createSecondaryUser(secondaryAuth, email.trim(), password);
+      if (name.trim()) await updateProfile(credential.user, { displayName: name.trim() });
+      await sendSecondaryVerification(credential.user);
+      const newStaff: Staff = { uid: credential.user.uid, email: credential.user.email!, name: name.trim() || email.split('@')[0], role: 'camarero', active: true };
+      await setDoc(doc(db, 'users', newStaff.uid), { ...newStaff, createdAt: serverTimestamp() });
+      await setDoc(doc(db, 'staff_directory', newStaff.uid), { ...newStaff, createdAt: serverTimestamp() });
+      await signOutSecondary(secondaryAuth); await deleteApp(secondary);
+      setCreateOpen(false); setEmail(''); setPassword(''); setName(''); onNotify('Cuenta operativa creada. Debe verificar su correo para acceder.');
+    } catch (error) { onError(error); try { await signOutSecondary(secondaryAuth); await deleteApp(secondary); } catch { /* la inicialización de la instancia ya terminó */ } }
+    finally { setCreating(false); }
+  };
+  const counts = [
+    { label: 'Productos', value: products.length, icon: Package },
+    { label: 'Bajo mínimo', value: low.length, icon: AlertTriangle },
+    { label: 'Movimientos', value: movements.length, icon: Activity },
+    { label: 'Equipo activo', value: directory.filter((member) => member.active).length, icon: Users },
+  ];
+  return <section><PageHeading eyebrow={isOwner ? 'SOLO RESPONSABLE' : 'TU CUENTA'} title={isOwner ? 'Panel de control' : 'Mi actividad'} description={isOwner ? 'Resumen, auditoría y administración del bar.' : 'Consulta los movimientos que has registrado.'} action={isOwner && <PWAInstallButton/>}/>
+    {isOwner && <>
+      <div className="stats-grid">{counts.map(({ label, value, icon: Icon }) => <article className="stat-card" key={label}><span className="stat-icon"><Icon size={19}/></span><span className="stat-value">{value}</span><span className="stat-label">{label}</span></article>)}</div>
+      <div className="panel-grid">
+        <article className="panel-card"><div className="card-heading"><div><h2>Copias y archivos</h2><p className="muted">Respalda o recupera los datos de trabajo.</p></div><Archive size={21}/></div>
+          <div className="button-row"><button className="button button-outline" onClick={() => void backup()}><Download size={17}/>Copia completa JSON</button><button className="button button-outline" onClick={exportInventory}><FileDown size={17}/>Inventario CSV</button></div>
+          <label className="button button-outline file-button"><Upload size={17}/>Restaurar productos JSON<input hidden type="file" accept="application/json,.json" onChange={(e) => void restore(e.target.files?.[0])}/></label>
+        </article>
+        <article className="panel-card"><div className="card-heading"><div><h2>Gestión de equipo</h2><p className="muted">Los nuevos usuarios entran como camareros.</p></div><Users size={21}/></div>
+          <button className="button button-primary" onClick={() => setCreateOpen(true)}><UserPlus size={17}/>Crear cuenta operativa</button>
+          <div className="staff-list">{directory.map((member) => <div className="staff-row" key={member.uid}><span className="avatar">{(member.name || member.email).charAt(0).toUpperCase()}</span><span className="staff-copy"><b>{member.name || member.email}</b><small>{member.email} · {member.role}</small></span><span className={`status-dot ${member.active ? 'online' : ''}`}/><button className={`button button-small ${member.active ? 'button-outline' : 'button-primary'}`} disabled={member.email.toLowerCase() === OWNER_EMAIL} onClick={() => void setActive(member)}>{member.active ? 'Desactivar' : 'Activar'}</button></div>)}</div>
+        </article>
+      </div>
+    </>}
+    <div className="audit-heading"><div><h2>{isOwner ? 'Auditoría de movimientos' : 'Movimientos registrados por ti'}</h2><p className="muted">{isOwner ? 'Historial inmutable de cambios de stock.' : 'Tu actividad de almacén, en tiempo real.'}</p></div><label className="filter-select"><Filter size={16}/><select value={movementFilter} onChange={(e) => setMovementFilter(e.target.value)}><option value="">Todos los movimientos</option><option value="entrada">Entradas</option><option value="salida">Salidas</option><option value="ajuste">Ajustes</option><option value="evento">Eventos</option>{isOwner && directory.map((member) => <option key={member.uid} value={member.uid}>{member.name || member.email}</option>)}</select></label></div>
+    {shown.length ? <div className="table-wrap audit-table"><table><thead><tr><th>Fecha</th><th>Producto</th><th>Tipo</th><th>Cantidad</th><th>Stock</th>{isOwner && <th>Usuario</th>}</tr></thead><tbody>{shown.map((movement) => <tr key={movement.id}><td>{stamp(movement.createdAt)}</td><td><b>{movement.productName}</b>{movement.eventName && <small>{movement.eventName}</small>}</td><td><span className={`tag ${movement.type === 'entrada' ? 'tag-green' : movement.type === 'salida' ? 'tag-amber' : 'tag-blue'}`}>{movement.type}</span></td><td>{movement.quantity}</td><td>{movement.before} → {movement.after}</td>{isOwner && <td>{directory.find((member) => member.uid === movement.userId)?.name || movement.userEmail}</td>}</tr>)}</tbody></table></div> : <Empty icon={<Activity/>} title="Sin movimientos todavía" text="Los cambios de stock aparecerán aquí."/>}
+    {createOpen && <Modal title="Crear cuenta operativa" onClose={() => setCreateOpen(false)}><form className="stack" onSubmit={(event) => void createStaff(event)}>
+      <div className="notice notice-info"><Shield size={17}/>Solo se crea una cuenta camarero. El usuario debe verificar el correo para entrar.</div>
+      <Field label="Nombre"><input required value={name} onChange={(e) => setName(e.target.value)}/></Field><Field label="Correo electrónico"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)}/></Field><Field label="Contraseña temporal (mínimo 6 caracteres)"><input required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)}/></Field>
+      <div className="modal-actions"><button type="button" className="button button-outline" onClick={() => setCreateOpen(false)}>Cancelar</button><button className="button button-primary" disabled={creating}>{creating ? 'Creando…' : 'Crear cuenta'}</button></div>
+    </form></Modal>}
+  </section>;
+}
+
+export default App;
+

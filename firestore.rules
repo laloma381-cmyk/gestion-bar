@@ -1,0 +1,134 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+    function verified() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email is string;
+    }
+    function isResponsable() {
+      return verified()
+        && request.auth.token.email.lower() == 'juanangelgarciajimenez4@gmail.com';
+    }
+    function activeUser() {
+      return verified()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true;
+    }
+    function validProduct(data) {
+      return data.name is string && data.name.size() > 0 && data.name.size() <= 100
+        && data.barcode is string && data.barcode.size() <= 80
+        && data.category is string && data.category.size() <= 60
+        && data.unit in ['caja', 'botella', 'barril', 'unidad', 'paquete', 'lata']
+        && data.stock is number && data.stock >= 0 && data.stock <= 1000000
+        && data.minStock is number && data.minStock >= 0 && data.minStock <= 1000000
+        && data.recommended is number && data.recommended >= 0 && data.recommended <= 1000000
+        && data.location in ['Almacén', 'Cámara', 'Barra', 'Botellero', 'Terraza', 'Otro'];
+    }
+    function validMovement(data) {
+      return data.productId is string
+        && data.productName is string
+        && data.type in ['entrada', 'salida', 'ajuste', 'evento']
+        && data.quantity is number && data.quantity > 0 && data.quantity <= 1000000
+        && data.before is number && data.before >= 0
+        && data.after is number && data.after >= 0
+        && data.userId == request.auth.uid
+        && data.userEmail == request.auth.token.email
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{uid} {
+      allow create: if verified() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'name', 'role', 'active', 'createdAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role == (isResponsable() ? 'responsable' : 'camarero')
+        && request.resource.data.active == true;
+      allow create: if activeUser() && isResponsable()
+        && request.resource.data.uid == uid
+        && request.resource.data.email is string
+        && request.resource.data.name is string
+        && request.resource.data.role == 'camarero'
+        && request.resource.data.active == true;
+      allow read: if activeUser() && (request.auth.uid == uid || isResponsable());
+      allow update: if activeUser() && isResponsable()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'name', 'email'])
+        && request.resource.data.email == resource.data.email;
+      allow update: if activeUser() && request.auth.uid == uid && !isResponsable()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
+      allow delete: if false;
+    }
+
+    match /staff_directory/{uid} {
+      allow create: if verified() && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role == (isResponsable() ? 'responsable' : 'camarero')
+        && request.resource.data.active == true;
+      allow create: if activeUser() && isResponsable()
+        && request.resource.data.uid == uid
+        && request.resource.data.email is string
+        && request.resource.data.name is string
+        && request.resource.data.role == 'camarero'
+        && request.resource.data.active == true;
+      allow read: if activeUser();
+      allow update: if activeUser() && isResponsable()
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.email == resource.data.email;
+      allow update: if activeUser() && request.auth.uid == uid && !isResponsable()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeen']);
+      allow delete: if false;
+    }
+
+    match /products/{productId} {
+      allow read: if activeUser();
+      allow create: if activeUser() && isResponsable() && validProduct(request.resource.data);
+      allow update: if activeUser() && isResponsable() && validProduct(request.resource.data);
+      allow update: if activeUser() && !isResponsable()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['stock', 'updatedAt', 'updatedBy'])
+        && request.resource.data.stock is number
+        && request.resource.data.stock >= 0 && request.resource.data.stock <= 1000000;
+      allow delete: if activeUser() && isResponsable();
+    }
+
+    match /movements/{movementId} {
+      allow read: if activeUser() && (isResponsable() || resource.data.userId == request.auth.uid);
+      allow create: if activeUser() && validMovement(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    match /events/{eventId} {
+      allow read: if activeUser();
+      allow create: if activeUser()
+        && request.resource.data.name is string
+        && request.resource.data.type in ['Boda', 'Comunión', 'Bautizo', 'Celebración', 'Comida de empresa', 'Otro']
+        && request.resource.data.attendees is int && request.resource.data.attendees >= 0
+        && request.resource.data.items is list
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update, delete: if activeUser() && isResponsable();
+    }
+
+    match /tasks/{taskId} {
+      allow read: if activeUser();
+      allow create: if activeUser()
+        && request.resource.data.title is string
+        && request.resource.data.priority in ['normal', 'alta']
+        && request.resource.data.completed == false
+        && request.resource.data.createdBy == request.auth.uid;
+      allow update: if activeUser() && isResponsable();
+      allow update: if activeUser() && !isResponsable()
+        && (resource.data.assignee == request.auth.uid || resource.data.assignee == 'team')
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['completed', 'completedAt', 'completedBy', 'completionNotes'])
+        && request.resource.data.completed == true;
+      allow delete: if activeUser() && isResponsable();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
