@@ -35,7 +35,7 @@ import { Html5Qrcode } from 'html5-qrcode';
 import {
   Activity, AlertTriangle, Archive, Barcode, Beer, Check, CheckCircle2, ClipboardList,
   Copy, Download, FileDown, Filter, LayoutDashboard, LogOut, Minus, Package, Plus,
-  Search, Settings, Shield, ShoppingCart, Trash2, Upload, UserPlus, Users,
+  Search, Settings, Shield, ShoppingCart, Trash2, Upload, UserPlus, Users, Wifi, WifiOff,
   X,
 } from 'lucide-react';
 import { auth, db, firebaseConfig } from './firebase';
@@ -182,21 +182,22 @@ function Login() {
   };
   return <main className="login-screen">
     <div className="login-card">
-      <div className="brand-mark"><Beer size={33}/></div>
+      <div className="brand-mark login-mark">CB</div>
       <p className="eyebrow">GESTIÓN DIARIA</p><h1>CONTROL BAR</h1>
       <p className="muted">Almacén, eventos y tareas en un solo lugar.</p>
       {message && <div className={message.startsWith('Cuenta creada') ? 'notice notice-success' : 'notice notice-error'}>{message}</div>}
+      <div className="login-tabs" role="tablist" aria-label="Tipo de acceso">
+        <button type="button" className={mode === 'login' ? 'login-tab selected' : 'login-tab'} onClick={() => { setMode('login'); setMessage(''); }}>Iniciar sesión</button>
+        <button type="button" className={mode === 'register' ? 'login-tab selected' : 'login-tab'} onClick={() => { setMode('register'); setMessage(''); }}>Crear cuenta</button>
+      </div>
       <form className="stack" onSubmit={submit}>
         {mode === 'register' && <Field label="Nombre"><input required value={name} onChange={(e) => setName(e.target.value)} autoComplete="name"/></Field>}
         <Field label="Correo electrónico"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email"/></Field>
         <Field label="Contraseña"><input required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === 'register' ? 'new-password' : 'current-password'}/></Field>
         <button className="button button-primary full" disabled={busy}>{busy ? 'Un momento…' : mode === 'register' ? 'Crear cuenta operativa' : 'Entrar'}</button>
       </form>
-      <div className="divider"><span>o continúa con</span></div>
-      <button className="button button-outline full" disabled={busy} onClick={google}>G&nbsp; Continuar con Google</button>
-      <button className="text-button full" onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setMessage(''); }}>
-        {mode === 'login' ? '¿Primera vez? Crear cuenta' : 'Ya tengo una cuenta'}
-      </button>
+      <div className="divider"><span>o acceso directo</span></div>
+      <button className="button button-outline full google-button" disabled={busy} onClick={google}><GoogleMark/>Continuar con Google</button>
       <PWAInstallButton/>
       <p className="tiny muted">Al registrarte recibirás un correo para verificar tu dirección.</p>
     </div>
@@ -205,6 +206,15 @@ function Login() {
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="field"><span>{label}</span>{children}</label>;
+}
+
+function GoogleMark() {
+  return <svg className="google-mark" viewBox="0 0 48 48" aria-hidden="true">
+    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/>
+    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.76 7.18l7.73 6C44.42 38.01 46.98 31.9 46.98 24.55Z"/>
+    <path fill="#FBBC05" d="M10.53 28.59a14.4 14.4 0 0 1 0-9.18l-7.98-6.19a23.9 23.9 0 0 0 0 21.56l7.98-6.19Z"/>
+    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.14 1.45-4.88 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/>
+  </svg>;
 }
 
 function App() {
@@ -229,9 +239,21 @@ function App() {
   const [filterLow, setFilterLow] = useState(false);
   const [taskFilter, setTaskFilter] = useState('pendientes');
   const [movementFilter, setMovementFilter] = useState('');
-  const isOwner = user?.email?.toLowerCase() === OWNER_EMAIL;
+  const [online, setOnline] = useState(() => navigator.onLine);
+  const isTotalOwner = user?.email?.toLowerCase() === OWNER_EMAIL;
+  const activeStaff = staff ?? (user ? { uid: user.uid, email: user.email ?? '', name: user.displayName ?? '', role: isTotalOwner ? 'responsable' : 'camarero', active: true } as Staff : null);
+  const isResponsable = isTotalOwner || activeStaff?.role === 'responsable';
 
   const notify = (text: string) => { setToast(text); window.setTimeout(() => setToast(''), 3500); };
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
   const bootstrap = async (current: User) => {
     if (!current.emailVerified || !current.email) {
       await signOut(auth);
@@ -242,13 +264,30 @@ function App() {
     if (!existing.exists()) {
       const role: Role = current.email.toLowerCase() === OWNER_EMAIL ? 'responsable' : 'camarero';
       const profile = { uid: current.uid, email: current.email, name: current.displayName || current.email.split('@')[0], role, active: true, createdAt: serverTimestamp() };
-      await setDoc(userRef, profile);
-      await setDoc(doc(db, 'staff_directory', current.uid), {
+      const batch = writeBatch(db);
+      batch.set(userRef, profile);
+      batch.set(doc(db, 'staff_directory', current.uid), {
         uid: current.uid, email: current.email, name: profile.name, role, active: true, createdAt: serverTimestamp(),
       });
+      await batch.commit();
     } else {
       const stored = existing.data();
       if (stored.active !== true) { await signOut(auth); throw new Error('Tu cuenta está desactivada. Contacta con la persona responsable.'); }
+      const directoryRef = doc(db, 'staff_directory', current.uid);
+      const directorySnapshot = await getDoc(directoryRef);
+      if (!directorySnapshot.exists()) {
+        const role: Role = current.email.toLowerCase() === OWNER_EMAIL
+          ? 'responsable'
+          : stored.role === 'responsable' ? 'responsable' : 'camarero';
+        await setDoc(directoryRef, {
+          uid: current.uid,
+          email: current.email,
+          name: stored.name || current.displayName || current.email.split('@')[0],
+          role,
+          active: true,
+          createdAt: serverTimestamp(),
+        });
+      }
     }
   };
 
@@ -288,13 +327,11 @@ function App() {
       onSnapshot(collection(db, 'events'), (snapshot) => setEvents(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as BarEvent)).sort((a, b) => b.date.localeCompare(a.date))), (error) => setGlobalError(explain(error))),
       onSnapshot(collection(db, 'tasks'), (snapshot) => setTasks(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as BarTask)).sort((a, b) => Number(a.completed) - Number(b.completed))), (error) => setGlobalError(explain(error))),
     ];
-    const movementQuery = isOwner ? collection(db, 'movements') : query(collection(db, 'movements'), where('userId', '==', user.uid));
+    const movementQuery = isResponsable ? collection(db, 'movements') : query(collection(db, 'movements'), where('userId', '==', user.uid));
     unsubscribers.push(onSnapshot(movementQuery, (snapshot) => setMovements(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as Movement)).sort((a, b) => (b.createdAt?.toDate?.().getTime() ?? 0) - (a.createdAt?.toDate?.().getTime() ?? 0))), (error) => setGlobalError(explain(error))));
     unsubscribers.push(onSnapshot(collection(db, 'staff_directory'), (snapshot) => setDirectory(snapshot.docs.map((item) => ({ uid: item.id, ...item.data() } as Staff))), (error) => setGlobalError(explain(error))));
     return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
-  }, [user, isOwner]);
-
-  const activeStaff = staff ?? (user ? { uid: user.uid, email: user.email ?? '', name: user.displayName ?? '', role: isOwner ? 'responsable' : 'camarero', active: true } as Staff : null);
+  }, [user, isResponsable]);
 
   if (booting) return <div className="loading-screen"><div className="spinner"/><span>Conectando con CONTROL BAR…</span></div>;
   if (!user) return <><Login/>{globalError && <div className="toast toast-error">{globalError}</div>}</>;
@@ -402,27 +439,50 @@ function App() {
   const doSignOut = async () => { await signOut(auth); setTab('inventory'); };
   const nav = [
     { id: 'inventory', label: 'Almacén', icon: Package },
-    { id: 'order', label: 'Pedido', icon: ShoppingCart },
+    { id: 'order', label: 'Pedidos', icon: ShoppingCart },
     { id: 'events', label: 'Eventos', icon: Beer },
     { id: 'tasks', label: 'Tareas', icon: ClipboardList },
-    { id: 'activity', label: isOwner ? 'Panel' : 'Actividad', icon: isOwner ? LayoutDashboard : Activity },
+    { id: 'activity', label: isResponsable ? 'Panel' : 'Actividad', icon: isResponsable ? LayoutDashboard : Activity },
   ];
+  const pendingTasks = tasks.filter((task) => !task.completed).length;
+  const lowStockCount = products.filter((product) => product.stock < product.minStock).length;
+  const badgeFor = (id: string) => id === 'order' ? lowStockCount : id === 'tasks' ? pendingTasks : 0;
 
   return <div className="app-shell">
     <header className="topbar">
-      <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setTab('inventory'); }}><span className="brand-mark small-mark"><Beer size={20}/></span><span>CONTROL BAR</span></a>
-      <div className="top-actions"><span className="user-chip"><span className="avatar">{(activeStaff?.name || activeStaff?.email || 'C').charAt(0).toUpperCase()}</span><span className="user-chip-name">{activeStaff?.name || activeStaff?.email}</span></span><PWAInstallButton compact/><button className="icon-button" onClick={() => void doSignOut()} aria-label="Cerrar sesión"><LogOut size={19}/></button></div>
+      <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setTab('inventory'); }}><span className="brand-mark small-mark">CB</span><span>CONTROL BAR</span></a>
+      <div className="top-actions">
+        <span className={`connection-chip ${online ? 'is-online' : 'is-offline'}`}>{online ? <Wifi size={14}/> : <WifiOff size={14}/>}<span>{online ? 'Conectado' : 'Sin conexión'}</span></span>
+        <span className="user-chip"><span className="avatar">{(activeStaff?.name || activeStaff?.email || 'C').charAt(0).toUpperCase()}</span><span className="user-chip-name">{activeStaff?.name || activeStaff?.email}</span></span>
+        <PWAInstallButton compact/>
+        <button className="icon-button" onClick={() => void doSignOut()} aria-label="Cerrar sesión"><LogOut size={19}/></button>
+      </div>
     </header>
-    <main className="main-content">
+    <div className="app-layout">
+      <aside className="sidebar">
+        <div className="sidebar-identity">
+          <div className="sidebar-brand"><span className="brand-mark small-mark">CB</span><div><b>CONTROL BAR</b><small>{isResponsable ? 'Gestión responsable' : 'Usuario operativo'}</small></div></div>
+          <div className="sidebar-user"><span className="avatar">{(activeStaff?.name || activeStaff?.email || 'C').charAt(0).toUpperCase()}</span><div><b>{activeStaff?.name || 'Equipo'}</b><small>{activeStaff?.email}</small></div></div>
+        </div>
+        <nav className="sidebar-nav" aria-label="Navegación">
+          {nav.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? 'side-nav-item active' : 'side-nav-item'} onClick={() => { setTab(id); setGlobalError(''); }}><Icon size={19}/><span>{label}</span>{badgeFor(id) > 0 && <span className="nav-badge">{badgeFor(id)}</span>}</button>)}
+        </nav>
+        <div className="sidebar-footer">
+          <span className={`connection-chip ${online ? 'is-online' : 'is-offline'}`}>{online ? <Wifi size={14}/> : <WifiOff size={14}/>}<span>{online ? 'Conectado' : 'Sin conexión'}</span></span>
+          <PWAInstallButton/>
+          <button className="button button-outline full" onClick={() => void doSignOut()}><LogOut size={17}/>Cerrar sesión</button>
+        </div>
+      </aside>
+      <main className="main-content">
       {globalError && <div className="notice notice-error global-notice"><AlertTriangle size={18}/><span>{globalError}</span><button className="icon-button" onClick={() => setGlobalError('')} aria-label="Cerrar"><X size={16}/></button></div>}
       {tab === 'inventory' && <section>
-        <PageHeading eyebrow="CONTROL DE EXISTENCIAS" title="Almacén" description="Consulta y actualiza el stock al momento." action={<><button className="button button-outline" onClick={() => setScannerOpen(true)}><Barcode size={18}/>Escanear</button>{isOwner && <button className="button button-primary" onClick={() => setProductDialog(null)}><Plus size={19}/>Nuevo producto</button>}</>}/>
+        <PageHeading eyebrow="CONTROL DE EXISTENCIAS" title="Almacén" description="Consulta y actualiza el stock al momento." action={<><button className="button button-outline" onClick={() => setScannerOpen(true)}><Barcode size={18}/>Escanear código</button><button className="button button-primary button-accent" onClick={() => setProductDialog(null)}><Plus size={19}/>Nuevo producto</button></>}/>
         <div className="toolbar"><label className="searchbox"><Search size={18}/><input placeholder="Buscar nombre, código o categoría" value={search} onChange={(e) => setSearch(e.target.value)}/></label>
           <button className={`button ${filterLow ? 'button-warning' : 'button-outline'}`} onClick={() => setFilterLow(!filterLow)}><Filter size={17}/>Bajo mínimo{products.filter((p) => p.stock < p.minStock).length > 0 && <span className="count-badge">{products.filter((p) => p.stock < p.minStock).length}</span>}</button>
         </div>
-        {products.length === 0 ? <Empty icon={<Package/>} title="Tu almacén está vacío" text={isOwner ? 'Registra el primer producto para empezar a controlar existencias.' : 'La persona responsable aún no ha registrado productos.'} action={isOwner ? <button className="button button-primary" onClick={() => setProductDialog(null)}><Plus size={18}/>Añadir producto</button> : undefined}/> :
+        {products.length === 0 ? <Empty icon={<Package/>} title="Tu almacén está vacío" text="Registra el primer producto para empezar a controlar existencias." action={<button className="button button-primary" onClick={() => setProductDialog(null)}><Plus size={18}/>Añadir producto</button>}/> :
           <div className="product-list">{products.filter((p) => (!filterLow || p.stock < p.minStock) && `${p.name} ${p.barcode} ${p.category}`.toLowerCase().includes(search.toLowerCase())).map((product) =>
-            <ProductCard key={product.id} product={product} isOwner={isOwner} onChange={changeStock} onEdit={() => setProductDialog(product)} onDelete={async () => {
+            <ProductCard key={product.id} product={product} isResponsable={isResponsable} onChange={changeStock} onEdit={() => setProductDialog(product)} onDelete={async () => {
               if (window.confirm(`¿Eliminar ${product.name}? El historial de movimientos se conservará.`)) {
                 try { await deleteDoc(doc(db, 'products', product.id)); notify('Producto eliminado.'); } catch (error) { setGlobalError(explain(error)); }
               }
@@ -435,13 +495,14 @@ function App() {
           <div className="event-icon"><Beer/></div><div className="event-body"><div className="event-title-row"><div><span className="tag">{event.type}</span><h3>{event.name}</h3></div><span className={`tag ${event.reviewed ? 'tag-green' : 'tag-amber'}`}>{event.reviewed ? 'Revisado' : 'Pendiente de revisión'}</span></div>
             <p className="muted">{stamp(event.date)} · {event.attendees} asistentes{event.notes ? ` · ${event.notes}` : ''}</p>
             <div className="event-items">{event.items?.map((item) => <span key={item.productId}>{item.name}: {item.quantity} <span className="muted">({item.before} → {item.after})</span></span>)}</div>
-            {isOwner && <div className="inline-actions"><button className="button button-small button-outline" onClick={() => setEditingEvent(event)}><Settings size={15}/>Editar</button><button className="button button-small button-outline" onClick={async () => { try { await setDoc(doc(db, 'events', event.id), { reviewed: !event.reviewed }, { merge: true }); } catch (error) { setGlobalError(explain(error)); } }}>{event.reviewed ? 'Quitar revisión' : 'Marcar revisado'}</button><button className="icon-button danger" onClick={async () => { if (window.confirm('¿Eliminar este evento? Los movimientos de stock se conservarán.')) { try { await deleteDoc(doc(db, 'events', event.id)); } catch (error) { setGlobalError(explain(error)); } } }} aria-label="Eliminar evento"><Trash2 size={17}/></button></div>}
+            {isResponsable && <div className="inline-actions"><button className="button button-small button-outline" onClick={() => setEditingEvent(event)}><Settings size={15}/>Editar</button><button className="button button-small button-outline" onClick={async () => { try { await setDoc(doc(db, 'events', event.id), { reviewed: !event.reviewed }, { merge: true }); } catch (error) { setGlobalError(explain(error)); } }}>{event.reviewed ? 'Quitar revisión' : 'Marcar revisado'}</button><button className="icon-button danger" onClick={async () => { if (window.confirm('¿Eliminar este evento? Los movimientos de stock se conservarán.')) { try { await deleteDoc(doc(db, 'events', event.id)); } catch (error) { setGlobalError(explain(error)); } } }} aria-label="Eliminar evento"><Trash2 size={17}/></button></div>}
           </div></article>)}</div> : <Empty icon={<Beer/>} title="Todavía no hay eventos" text="Registra bodas, celebraciones y consumos especiales."/>}
       </section>}
-      {tab === 'tasks' && <TasksPage tasks={tasks} staff={directory} user={user} isOwner={isOwner} filter={taskFilter} setFilter={setTaskFilter} onNew={() => setTaskDialog(true)} notify={notify} onError={(error) => setGlobalError(explain(error))}/>}
-      {tab === 'activity' && <ActivityPage isOwner={isOwner} user={user} products={products} movements={movements} directory={directory} movementFilter={movementFilter} setMovementFilter={setMovementFilter} onNotify={notify} onError={(error) => setGlobalError(explain(error))}/>}
-    </main>
-    <nav className="bottom-nav" aria-label="Navegación principal">{nav.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? 'nav-item active' : 'nav-item'} onClick={() => { setTab(id); setGlobalError(''); }}><Icon size={21}/><span>{label}</span></button>)}</nav>
+      {tab === 'tasks' && <TasksPage tasks={tasks} staff={directory} user={user} isResponsable={isResponsable} filter={taskFilter} setFilter={setTaskFilter} onNew={() => setTaskDialog(true)} notify={notify} onError={(error) => setGlobalError(explain(error))}/>}
+      {tab === 'activity' && <ActivityPage isResponsable={isResponsable} isTotalOwner={isTotalOwner} user={user} products={products} movements={movements} directory={directory} movementFilter={movementFilter} setMovementFilter={setMovementFilter} onNotify={notify} onError={(error) => setGlobalError(explain(error))}/>}
+      </main>
+    </div>
+    <nav className="bottom-nav" aria-label="Navegación principal">{nav.map(({ id, label, icon: Icon }) => <button key={id} className={tab === id ? 'nav-item active' : 'nav-item'} onClick={() => { setTab(id); setGlobalError(''); }}><Icon size={20}/><span>{label}</span>{badgeFor(id) > 0 && <span className="nav-badge">{badgeFor(id)}</span>}</button>)}</nav>
     {scannerOpen && <Scanner onScan={handleScan} onClose={() => setScannerOpen(false)}/>}
     {productDialog !== false && <ProductEditor product={productDialog} initialCode={scanCode} onClose={() => { setProductDialog(false); setScanCode(''); }} onSave={saveProduct}/>}
     {eventDialog && <EventEditor products={products} onClose={() => setEventDialog(false)} onSave={saveEvent}/>}
@@ -461,8 +522,8 @@ function Empty({ icon, title, text, action }: { icon: ReactNode; title: string; 
   return <div className="empty-state"><span className="empty-icon">{icon}</span><h3>{title}</h3><p className="muted">{text}</p>{action}</div>;
 }
 
-function ProductCard({ product, isOwner, onChange, onEdit, onDelete }: {
-  product: Product; isOwner: boolean; onChange: (product: Product, change: number, exact?: number) => Promise<void>;
+function ProductCard({ product, isResponsable, onChange, onEdit, onDelete }: {
+  product: Product; isResponsable: boolean; onChange: (product: Product, change: number, exact?: number) => Promise<void>;
   onEdit: () => void; onDelete: () => void;
 }) {
   const [exact, setExact] = useState(String(product.stock));
@@ -476,7 +537,7 @@ function ProductCard({ product, isOwner, onChange, onEdit, onDelete }: {
         <div className="stock-controls"><button className="stock-button" aria-label={`Restar ${product.name}`} disabled={product.stock <= 0} onClick={() => void onChange(product, -1)}><Minus size={19}/></button><button className="stock-button stock-plus" aria-label={`Sumar ${product.name}`} onClick={() => void onChange(product, 1)}><Plus size={19}/></button></div>
       </div>
       <div className="product-footer"><span className="muted tiny">Actualizado: {stamp(product.updatedAt)}</span><div className="stock-adjust"><label htmlFor={`exact-${product.id}`}>Ajustar:</label><input id={`exact-${product.id}`} type="number" min="0" max="1000000" inputMode="numeric" value={exact} onChange={(e) => setExact(e.target.value)}/><button className="button button-small button-outline" onClick={() => void onChange(product, 0, Number(exact))}>Aplicar</button></div>
-        {isOwner && <div className="inline-actions"><button className="button button-small button-outline" onClick={onEdit}><Settings size={15}/>Editar ficha</button><button className="icon-button danger" onClick={onDelete} aria-label={`Eliminar ${product.name}`}><Trash2 size={17}/></button></div>}
+        {isResponsable && <div className="inline-actions"><button className="button button-small button-outline" onClick={onEdit}><Settings size={15}/>Editar ficha</button><button className="icon-button danger" onClick={onDelete} aria-label={`Eliminar ${product.name}`}><Trash2 size={17}/></button></div>}
       </div>
     </div>
   </article>;
@@ -589,13 +650,13 @@ function EventMetadataEditor({ event, onClose, onSave }: {
   </form></Modal>;
 }
 
-function TasksPage({ tasks, staff, user, isOwner, filter, setFilter, onNew, notify, onError }: {
-  tasks: BarTask[]; staff: Staff[]; user: User; isOwner: boolean; filter: string; setFilter: (filter: string) => void;
+function TasksPage({ tasks, staff, user, isResponsable, filter, setFilter, onNew, notify, onError }: {
+  tasks: BarTask[]; staff: Staff[]; user: User; isResponsable: boolean; filter: string; setFilter: (filter: string) => void;
   onNew: () => void; notify: (message: string) => void; onError: (error: unknown) => void;
 }) {
   const shown = tasks.filter((task) => filter === 'pendientes' ? !task.completed : filter === 'completadas' ? task.completed : (task.assignee === user.uid || task.assignee === 'team') && !task.completed);
   const toggle = async (task: BarTask) => {
-    if (task.completed && !isOwner) return;
+    if (task.completed && !isResponsable) return;
     const completionNotes = task.completed ? undefined : window.prompt('Observaciones de la tarea (opcional):');
     if (completionNotes === null) return;
     try { await setDoc(doc(db, 'tasks', task.id), task.completed ? { completed: false, completedAt: null, completedBy: null } : { completed: true, completedAt: serverTimestamp(), completedBy: user.uid, completionNotes: completionNotes?.trim() ?? '' }, { merge: true }); notify(task.completed ? 'Tarea reabierta.' : 'Tarea completada.'); }
@@ -619,7 +680,7 @@ function TasksPage({ tasks, staff, user, isOwner, filter, setFilter, onNew, noti
       <button className={`check-task ${task.completed ? 'checked' : ''}`} onClick={() => void toggle(task)} aria-label={task.completed ? 'Reabrir tarea' : 'Marcar realizada'}><Check size={18}/></button>
       <div className="task-copy"><h3>{task.title}</h3><p className="muted">{task.assignee === 'team' ? 'Todo el equipo' : staff.find((member) => member.uid === task.assignee)?.name || 'Usuario'} · {stamp(task.createdAt)}{task.completedAt ? ` · Realizada ${stamp(task.completedAt)}` : ''}</p>{task.completionNotes && <p className="muted">{task.completionNotes}</p>}</div>
       <span className={`tag ${task.priority === 'alta' ? 'tag-red' : 'tag-blue'}`}>{task.priority === 'alta' ? 'Prioridad alta' : 'Normal'}</span>
-      {isOwner && <button className="icon-button danger" aria-label="Eliminar tarea" onClick={() => void remove(task)}><Trash2 size={17}/></button>}
+      {isResponsable && <button className="icon-button danger" aria-label="Eliminar tarea" onClick={() => void remove(task)}><Trash2 size={17}/></button>}
     </article>)}</div> : <Empty icon={<ClipboardList/>} title="No hay tareas en esta vista" text="Añade tareas para organizar el trabajo diario."/>}
   </section>;
 }
@@ -636,8 +697,8 @@ function TaskEditor({ staff, currentUid, onClose, onSave }: { staff: Staff[]; cu
   </form></Modal>;
 }
 
-function ActivityPage({ isOwner, user, products, movements, directory, movementFilter, setMovementFilter, onNotify, onError }: {
-  isOwner: boolean; user: User; products: Product[]; movements: Movement[]; directory: Staff[];
+function ActivityPage({ isResponsable, isTotalOwner, user, products, movements, directory, movementFilter, setMovementFilter, onNotify, onError }: {
+  isResponsable: boolean; isTotalOwner: boolean; user: User; products: Product[]; movements: Movement[]; directory: Staff[];
   movementFilter: string; setMovementFilter: (value: string) => void; onNotify: (message: string) => void; onError: (error: unknown) => void;
 }) {
   const [createOpen, setCreateOpen] = useState(false); const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [name, setName] = useState('');
@@ -701,9 +762,20 @@ function ActivityPage({ isOwner, user, products, movements, directory, movementF
   const setActive = async (member: Staff) => {
     const active = !member.active;
     try {
-      await setDoc(doc(db, 'users', member.uid), { active }, { merge: true });
-      await setDoc(doc(db, 'staff_directory', member.uid), { active }, { merge: true });
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', member.uid), { active });
+      batch.update(doc(db, 'staff_directory', member.uid), { active });
+      await batch.commit();
       onNotify(active ? `Cuenta de ${member.email} activada.` : `Cuenta de ${member.email} desactivada.`);
+    } catch (error) { onError(error); }
+  };
+  const setRole = async (member: Staff, role: Role) => {
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, 'users', member.uid), { role });
+      batch.update(doc(db, 'staff_directory', member.uid), { role });
+      await batch.commit();
+      onNotify(`Rol de ${member.email} actualizado a ${role === 'responsable' ? 'Responsable' : 'Camarero'}.`);
     } catch (error) { onError(error); }
   };
   const createStaff = async (event: FormEvent) => {
@@ -728,23 +800,27 @@ function ActivityPage({ isOwner, user, products, movements, directory, movementF
     { label: 'Movimientos', value: movements.length, icon: Activity },
     { label: 'Equipo activo', value: directory.filter((member) => member.active).length, icon: Users },
   ];
-  return <section><PageHeading eyebrow={isOwner ? 'SOLO RESPONSABLE' : 'TU CUENTA'} title={isOwner ? 'Panel de control' : 'Mi actividad'} description={isOwner ? 'Resumen, auditoría y administración del bar.' : 'Consulta los movimientos que has registrado.'} action={isOwner && <PWAInstallButton/>}/>
-    {isOwner && <>
+  return <section><PageHeading eyebrow={isResponsable ? 'PANEL DE GESTIÓN' : 'TU CUENTA'} title={isResponsable ? 'Panel de control' : 'Mi actividad'} description={isResponsable ? 'Resumen, auditoría y administración del bar.' : 'Consulta los movimientos que has registrado.'} action={isResponsable && <PWAInstallButton/>}/>
+    {isResponsable && <>
       <div className="stats-grid">{counts.map(({ label, value, icon: Icon }) => <article className="stat-card" key={label}><span className="stat-icon"><Icon size={19}/></span><span className="stat-value">{value}</span><span className="stat-label">{label}</span></article>)}</div>
       <div className="panel-grid">
-        <article className="panel-card"><div className="card-heading"><div><h2>Copias y archivos</h2><p className="muted">Respalda o recupera los datos de trabajo.</p></div><Archive size={21}/></div>
+        {isTotalOwner && <article className="panel-card"><div className="card-heading"><div><h2>Copias y archivos</h2><p className="muted">Respalda o recupera los datos de trabajo.</p></div><Archive size={21}/></div>
           <div className="button-row"><button className="button button-outline" onClick={() => void backup()}><Download size={17}/>Copia completa JSON</button><button className="button button-outline" onClick={exportInventory}><FileDown size={17}/>Inventario CSV</button></div>
           <label className="button button-outline file-button"><Upload size={17}/>Restaurar productos JSON<input hidden type="file" accept="application/json,.json" onChange={(e) => void restore(e.target.files?.[0])}/></label>
-        </article>
+        </article>}
         <article className="panel-card"><div className="card-heading"><div><h2>Gestión de equipo</h2><p className="muted">Los nuevos usuarios entran como camareros.</p></div><Users size={21}/></div>
-          <button className="button button-primary" onClick={() => setCreateOpen(true)}><UserPlus size={17}/>Crear cuenta operativa</button>
-          <div className="staff-list">{directory.map((member) => <div className="staff-row" key={member.uid}><span className="avatar">{(member.name || member.email).charAt(0).toUpperCase()}</span><span className="staff-copy"><b>{member.name || member.email}</b><small>{member.email} · {member.role}</small></span><span className={`status-dot ${member.active ? 'online' : ''}`}/><button className={`button button-small ${member.active ? 'button-outline' : 'button-primary'}`} disabled={member.email.toLowerCase() === OWNER_EMAIL} onClick={() => void setActive(member)}>{member.active ? 'Desactivar' : 'Activar'}</button></div>)}</div>
+          {isTotalOwner && <button className="button button-primary" onClick={() => setCreateOpen(true)}><UserPlus size={17}/>Crear cuenta operativa</button>}
+          <div className="staff-list">{directory.map((member) => <div className="staff-row" key={member.uid}><span className="avatar">{(member.name || member.email).charAt(0).toUpperCase()}</span><span className="staff-copy"><b>{member.name || member.email}</b><small>{member.email}</small></span>
+            {isTotalOwner && member.email.toLowerCase() !== OWNER_EMAIL
+              ? <select className="role-select" aria-label={`Rol de ${member.email}`} value={member.role} onChange={(event) => void setRole(member, event.target.value as Role)}><option value="camarero">Camarero</option><option value="responsable">Responsable</option></select>
+              : <span className="staff-role">{member.email.toLowerCase() === OWNER_EMAIL ? 'Gestor total' : member.role === 'responsable' ? 'Responsable' : 'Camarero'}</span>}
+            <span className={`status-dot ${member.active ? 'online' : ''}`}/>{isTotalOwner && member.email.toLowerCase() !== OWNER_EMAIL && <button className={`button button-small ${member.active ? 'button-outline' : 'button-primary'}`} onClick={() => void setActive(member)}>{member.active ? 'Desactivar' : 'Activar'}</button>}</div>)}</div>
         </article>
       </div>
     </>}
-    <div className="audit-heading"><div><h2>{isOwner ? 'Auditoría de movimientos' : 'Movimientos registrados por ti'}</h2><p className="muted">{isOwner ? 'Historial inmutable de cambios de stock.' : 'Tu actividad de almacén, en tiempo real.'}</p></div><label className="filter-select"><Filter size={16}/><select value={movementFilter} onChange={(e) => setMovementFilter(e.target.value)}><option value="">Todos los movimientos</option><option value="entrada">Entradas</option><option value="salida">Salidas</option><option value="ajuste">Ajustes</option><option value="evento">Eventos</option>{isOwner && directory.map((member) => <option key={member.uid} value={member.uid}>{member.name || member.email}</option>)}</select></label></div>
-    {shown.length ? <div className="table-wrap audit-table"><table><thead><tr><th>Fecha</th><th>Producto</th><th>Tipo</th><th>Cantidad</th><th>Stock</th>{isOwner && <th>Usuario</th>}</tr></thead><tbody>{shown.map((movement) => <tr key={movement.id}><td>{stamp(movement.createdAt)}</td><td><b>{movement.productName}</b>{movement.eventName && <small>{movement.eventName}</small>}</td><td><span className={`tag ${movement.type === 'entrada' ? 'tag-green' : movement.type === 'salida' ? 'tag-amber' : 'tag-blue'}`}>{movement.type}</span></td><td>{movement.quantity}</td><td>{movement.before} → {movement.after}</td>{isOwner && <td>{directory.find((member) => member.uid === movement.userId)?.name || movement.userEmail}</td>}</tr>)}</tbody></table></div> : <Empty icon={<Activity/>} title="Sin movimientos todavía" text="Los cambios de stock aparecerán aquí."/>}
-    {createOpen && <Modal title="Crear cuenta operativa" onClose={() => setCreateOpen(false)}><form className="stack" onSubmit={(event) => void createStaff(event)}>
+    <div className="audit-heading"><div><h2>{isResponsable ? 'Auditoría de movimientos' : 'Movimientos registrados por ti'}</h2><p className="muted">{isResponsable ? 'Historial inmutable de cambios de stock.' : 'Tu actividad de almacén, en tiempo real.'}</p></div><label className="filter-select"><Filter size={16}/><select value={movementFilter} onChange={(e) => setMovementFilter(e.target.value)}><option value="">Todos los movimientos</option><option value="entrada">Entradas</option><option value="salida">Salidas</option><option value="ajuste">Ajustes</option><option value="evento">Eventos</option>{isResponsable && directory.map((member) => <option key={member.uid} value={member.uid}>{member.name || member.email}</option>)}</select></label></div>
+    {shown.length ? <div className="table-wrap audit-table"><table><thead><tr><th>Fecha</th><th>Producto</th><th>Tipo</th><th>Cantidad</th><th>Stock</th>{isResponsable && <th>Usuario</th>}</tr></thead><tbody>{shown.map((movement) => <tr key={movement.id}><td>{stamp(movement.createdAt)}</td><td><b>{movement.productName}</b>{movement.eventName && <small>{movement.eventName}</small>}</td><td><span className={`tag ${movement.type === 'entrada' ? 'tag-green' : movement.type === 'salida' ? 'tag-amber' : 'tag-blue'}`}>{movement.type}</span></td><td>{movement.quantity}</td><td>{movement.before} → {movement.after}</td>{isResponsable && <td>{directory.find((member) => member.uid === movement.userId)?.name || movement.userEmail}</td>}</tr>)}</tbody></table></div> : <Empty icon={<Activity/>} title="Sin movimientos todavía" text="Los cambios de stock aparecerán aquí."/>}
+    {createOpen && isTotalOwner && <Modal title="Crear cuenta operativa" onClose={() => setCreateOpen(false)}><form className="stack" onSubmit={(event) => void createStaff(event)}>
       <div className="notice notice-info"><Shield size={17}/>Solo se crea una cuenta camarero. El usuario debe verificar el correo para entrar.</div>
       <Field label="Nombre"><input required value={name} onChange={(e) => setName(e.target.value)}/></Field><Field label="Correo electrónico"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)}/></Field><Field label="Contraseña temporal (mínimo 6 caracteres)"><input required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)}/></Field>
       <div className="modal-actions"><button type="button" className="button button-outline" onClick={() => setCreateOpen(false)}>Cancelar</button><button className="button button-primary" disabled={creating}>{creating ? 'Creando…' : 'Crear cuenta'}</button></div>
