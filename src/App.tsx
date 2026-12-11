@@ -575,7 +575,7 @@ function App() {
       {globalError && <div className="notice notice-error global-notice"><AlertTriangle size={18}/><span>{globalError}</span><button className="icon-button" onClick={() => setGlobalError('')} aria-label="Cerrar"><X size={16}/></button></div>}
       {tab === 'inventory' && <section>
         <PageHeading eyebrow="CONTROL DE EXISTENCIAS" title="Almacén" description="Consulta y actualiza el stock al momento." action={<><button className="button button-outline" onClick={() => setScannerOpen(true)}><Barcode size={18}/>Escanear código</button><button className="button button-primary button-accent" onClick={() => setProductDialog(null)}><Plus size={19}/>Nuevo producto</button></>}/>
-        <div className="toolbar"><label className="searchbox"><Search size={18}/><input placeholder="Buscar nombre, código o categoría" value={search} onChange={(e) => setSearch(e.target.value)}/></label>
+        <div className="toolbar"><label className="searchbox"><Search size={18}/><input placeholder="Buscar bebida, marca, código o categoría" value={search} onChange={(e) => setSearch(e.target.value)}/></label>
           <button className={`button ${filterLow ? 'button-warning' : 'button-outline'}`} onClick={() => setFilterLow(!filterLow)}><Filter size={17}/>Bajo mínimo{products.filter((p) => p.stock < p.minStock).length > 0 && <span className="count-badge">{products.filter((p) => p.stock < p.minStock).length}</span>}</button>
         </div>
         {products.length === 0 ? <Empty icon={<Package/>} title="Tu almacén está vacío" text="Registra el primer producto para empezar a controlar existencias." action={<button className="button button-primary" onClick={() => setProductDialog(null)}><Plus size={18}/>Añadir producto</button>}/> :
