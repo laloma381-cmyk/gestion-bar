@@ -48,6 +48,7 @@ service cloud.firestore {
 
     match /users/{uid} {
       allow create: if verified() && request.auth.uid == uid
+        && request.auth.token.email.lower() == 'juanangelgarciajimenez4@gmail.com'
         && request.resource.data.keys().hasOnly(['uid', 'email', 'name', 'role', 'active', 'createdAt'])
         && request.resource.data.uid == uid
         && request.resource.data.email == request.auth.token.email
@@ -72,6 +73,7 @@ service cloud.firestore {
 
     match /staff_directory/{uid} {
       allow create: if verified() && request.auth.uid == uid
+        && request.auth.token.email.lower() == 'juanangelgarciajimenez4@gmail.com'
         && request.resource.data.uid == uid
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.role == (isResponsable() ? 'responsable' : 'camarero')
