@@ -298,6 +298,7 @@ function App() {
   const [globalError, setGlobalError] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scanCode, setScanCode] = useState('');
+  const [catalogScannedBarcode, setCatalogScannedBarcode] = useState('');
   const [productDialog, setProductDialog] = useState<Product | null | false>(false);
   const [eventDialog, setEventDialog] = useState(false);
   const [editingEvent, setEditingEvent] = useState<BarEvent | null>(null);
@@ -571,7 +572,7 @@ function App() {
               }
             }}/>)}</div>}
       </section>}
-      {tab === 'catalog' && <CatalogPage products={products} isResponsable={isResponsable} onSave={async (draft, original) => {
+      {tab === 'catalog' && <CatalogPage products={products} isResponsable={isResponsable} onStartScan={() => setScannerOpen(true)} scannedBarcode={catalogScannedBarcode} onBarcodeHandled={() => setCatalogScannedBarcode('')} onSave={async (draft, original) => {
         await saveProduct({
           name: draft.name, barcode: draft.barcode, photo: original?.photo ?? '', category: draft.category,
           unit: original?.unit ?? 'unidad', stock: draft.stock, minStock: draft.minStock,
