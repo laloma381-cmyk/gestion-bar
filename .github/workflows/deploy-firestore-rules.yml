@@ -22,15 +22,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Comprobar credenciales de Firebase
-        env:
-          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-        run: |
-          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
-            echo "::error::Falta el secreto FIREBASE_SERVICE_ACCOUNT. Añade el JSON de una cuenta de servicio con permisos para publicar reglas de Firestore."
-            exit 1
-          fi
-
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
@@ -38,14 +29,6 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
-
-      - name: Autenticar en Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
-
-      - name: Instalar Firebase CLI
-        run: npm install --global firebase-tools@15.38.1
 
       - name: Validar configuración de Firebase
         run: |
@@ -72,7 +55,25 @@ jobs:
           console.log('Base de datos:', app.firestoreDatabaseId);
           console.log('Archivo de reglas validado.');
           NODE
-          firebase --version
+
+      - name: Comprobar credenciales de Firebase
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::error::Falta el secreto FIREBASE_SERVICE_ACCOUNT. Añade el JSON de una cuenta de servicio con permisos para publicar reglas de Firestore."
+            exit 1
+          fi
+
+      - name: Autenticar en Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+
+      - name: Instalar Firebase CLI
+        run: npm install --global firebase-tools@15.38.1
 
       - name: Publicar reglas de Firestore
-        run: firebase deploy --only firestore:rules --project weighty-sphinx-zdrm3 --non-interactive
+        env:
+          FIREBASE_PROJECT_ID: weighty-sphinx-zdrm3
+        run: firebase deploy --only firestore:rules --project "$FIREBASE_PROJECT_ID" --non-interactive
