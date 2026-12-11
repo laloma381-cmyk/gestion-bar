@@ -38,7 +38,7 @@ import { Html5Qrcode } from 'html5-qrcode';
 import {
   Activity, AlertTriangle, Archive, Barcode, Beer, Check, CheckCircle2, ClipboardList,
   Download, FileDown, Filter, LayoutDashboard, LogOut, Minus, Package, Plus,
-  Search, Settings, Shield, ShoppingCart, Trash2, Upload, UserPlus, Users, Wifi, WifiOff,
+  Search, Send, MessageCircle, Settings, Shield, ShoppingCart, Trash2, Upload, UserPlus, Users, Wifi, WifiOff,
   X,
 } from 'lucide-react';
 import { auth, db, firebaseConfig } from './firebase';
@@ -73,6 +73,7 @@ type BarTask = {
   completed: boolean; completedAt?: { toDate?: () => Date }; completionNotes?: string;
   createdBy: string; createdAt?: { toDate?: () => Date };
 };
+type ChatMessage = { id: string; threadId: string; senderId: string; senderName: string; senderEmail: string; recipientId: string; body: string; createdAt?: { toDate?: () => Date } };
 type ProductDraft = Omit<Product, 'id'>;
 type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }> };
 
@@ -312,6 +313,7 @@ function App() {
   const [events, setEvents] = useState<BarEvent[]>([]);
   const [tasks, setTasks] = useState<BarTask[]>([]);
   const [directory, setDirectory] = useState<Staff[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [tab, setTab] = useState('inventory');
   const [toast, setToast] = useState('');
   const [globalError, setGlobalError] = useState('');
@@ -417,6 +419,8 @@ function App() {
     const movementQuery = isResponsable ? collection(db, 'movements') : query(collection(db, 'movements'), where('userId', '==', user.uid));
     unsubscribers.push(onSnapshot(movementQuery, (snapshot) => setMovements(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as Movement)).sort((a, b) => (b.createdAt?.toDate?.().getTime() ?? 0) - (a.createdAt?.toDate?.().getTime() ?? 0))), (error) => setGlobalError(explain(error))));
     unsubscribers.push(onSnapshot(collection(db, 'staff_directory'), (snapshot) => setDirectory(snapshot.docs.map((item) => ({ uid: item.id, ...item.data() } as Staff))), (error) => setGlobalError(explain(error))));
+    const messageQuery = isResponsable ? collection(db, 'messages') : query(collection(db, 'messages'), where('threadId', 'in', [user.uid, 'team']));
+    unsubscribers.push(onSnapshot(messageQuery, (snapshot) => setMessages(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as ChatMessage)).sort((x, y) => (x.createdAt?.toDate?.().getTime() ?? 0) - (y.createdAt?.toDate?.().getTime() ?? 0))), (error) => setGlobalError(explain(error))));
     return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
   }, [user, isResponsable]);
 
@@ -518,6 +522,20 @@ function App() {
     } catch (error) { setGlobalError(explain(error)); }
   };
 
+  const sendMessage = async (body: string, threadId: string) => {
+    const clean = body.trim();
+    if (!clean) return;
+    if (!isResponsable && threadId !== user.uid) throw new Error('Solo puedes escribir en tu conversación con el gestor.');
+    if (isResponsable && threadId !== 'team' && !directory.some((member) => member.uid === threadId && member.active)) throw new Error('El empleado seleccionado no está activo.');
+    const senderName = activeStaff?.name || user.email || 'Usuario';
+    await setDoc(doc(collection(db, 'messages')), {
+      threadId, senderId: user.uid, senderName, senderEmail: user.email || '',
+      recipientId: isResponsable ? (threadId === 'team' ? 'team' : threadId) : 'manager',
+      body: clean, createdAt: serverTimestamp(),
+    });
+    notify('Mensaje enviado.');
+  };
+
   const doSignOut = async () => { await signOut(auth); setTab('inventory'); };
   const deleteMyAccount = async () => {
     const current = auth.currentUser;
@@ -539,6 +557,7 @@ function App() {
     { id: 'order', label: 'Pedidos', icon: ShoppingCart },
     { id: 'events', label: 'Eventos', icon: Beer },
     { id: 'tasks', label: 'Tareas', icon: ClipboardList },
+    { id: 'chat', label: 'Mensajes', icon: MessageCircle },
     { id: 'activity', label: 'Panel', icon: isResponsable ? LayoutDashboard : Activity },
   ];
   const pendingTasks = tasks.filter((task) => !task.completed).length;
@@ -612,6 +631,7 @@ function App() {
           </div></article>)}</div> : <Empty icon={<Beer/>} title="Todavía no hay eventos" text="Registra bodas, celebraciones y consumos especiales."/>}
       </section>}
       {tab === 'tasks' && <TasksPage tasks={tasks} staff={directory} user={user} isResponsable={isResponsable} filter={taskFilter} setFilter={setTaskFilter} onNew={() => setTaskDialog(true)} notify={notify} onError={(error) => setGlobalError(explain(error))}/>}
+      {tab === 'chat' && <ChatPage messages={messages} directory={directory} user={user} isResponsable={isResponsable} onSend={sendMessage} onError={(error) => setGlobalError(explain(error))}/>}
       {tab === 'activity' && <ActivityPage isResponsable={isResponsable} isTotalOwner={isTotalOwner} user={user} products={products} movements={movements} directory={directory} movementFilter={movementFilter} setMovementFilter={setMovementFilter} onNotify={notify} onError={(error) => setGlobalError(explain(error))}/>}
       </main>
     </div>
@@ -873,6 +893,22 @@ function TaskEditor({ staff, currentUid, onClose, onSave }: { staff: Staff[]; cu
     <Field label="Asignar a"><select value={assignee} onChange={(e) => setAssignee(e.target.value)}><option value="team">Todo el equipo</option><option value={currentUid}>A mí</option>{staff.filter((member) => member.active && member.uid !== currentUid).map((member) => <option key={member.uid} value={member.uid}>{member.name || member.email}</option>)}</select></Field>
     <div className="modal-actions"><button type="button" className="button button-outline" onClick={onClose}>Cancelar</button><button className="button button-primary" disabled={busy}>{busy ? 'Guardando…' : 'Crear tarea'}</button></div>
   </form></Modal>;
+}
+
+
+function ChatPage({ messages, directory, user, isResponsable, onSend, onError }: {
+  messages: ChatMessage[]; directory: Staff[]; user: User; isResponsable: boolean;
+  onSend: (body: string, threadId: string) => Promise<void>; onError: (error: unknown) => void;
+}) {
+  const [thread, setThread] = useState(isResponsable ? 'team' : user.uid);
+  const [body, setBody] = useState(''); const [sending, setSending] = useState(false);
+  const visible = messages.filter((message) => isResponsable ? message.threadId === thread : message.threadId === user.uid || message.threadId === 'team');
+  const submit = async (event: FormEvent) => { event.preventDefault(); if (!body.trim()) return; setSending(true); try { await onSend(body, thread); setBody(''); } catch (error) { onError(error); } finally { setSending(false); } };
+  return <section><PageHeading eyebrow="COMUNICACIÓN DEL EQUIPO" title="Mensajes" description={isResponsable ? 'Envía instrucciones a todo el equipo o habla en privado con cada empleado.' : 'Tu conversación privada con el gestor y los avisos generales del equipo.'}/>
+    {isResponsable && <div className="filter-tabs chat-threads"><button className={thread === 'team' ? 'filter-tab selected' : 'filter-tab'} onClick={() => setThread('team')}>Todo el equipo</button>{directory.filter((member) => member.active && member.uid !== user.uid).map((member) => <button key={member.uid} className={thread === member.uid ? 'filter-tab selected' : 'filter-tab'} onClick={() => setThread(member.uid)}>{member.name || member.email}</button>)}</div>}
+    <div className="chat-window" aria-live="polite">{visible.length ? visible.map((message) => <article key={message.id} className={message.senderId === user.uid ? 'chat-bubble chat-mine' : 'chat-bubble'}><div className="chat-message-meta"><b>{message.senderName}</b><span>{stamp(message.createdAt)}</span></div><p>{message.body}</p></article>) : <Empty icon={<MessageCircle/>} title="Todavía no hay mensajes" text={isResponsable ? 'Escribe una orden o un aviso para iniciar la conversación.' : 'Aquí aparecerán los mensajes del gestor y los avisos del equipo.'}/>}</div>
+    <form className="chat-compose" onSubmit={(event) => void submit(event)}><textarea rows={2} maxLength={2000} value={body} onChange={(event) => setBody(event.target.value)} placeholder={isResponsable ? (thread === 'team' ? 'Escribe una orden para todo el equipo…' : 'Escribe un mensaje privado…') : 'Escribe un mensaje al gestor…'}/><button className="button button-primary" disabled={sending || !body.trim()}><Send size={17}/>{sending ? 'Enviando…' : 'Enviar'}</button></form>
+  </section>;
 }
 
 function ActivityPage({ isResponsable, isTotalOwner, user, products, movements, directory, movementFilter, setMovementFilter, onNotify, onError }: {
