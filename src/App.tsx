@@ -701,8 +701,8 @@ function OrderPage({ products, user, notify, isResponsable }: { products: Produc
   const saveOrder=async()=>{
     if(!selected.length){setError('Añade al menos un producto y una cantidad al pedido.');return;}
     setSaving(true);setError('');
+    const items=selected.map(p=>({productId:p.id,name:p.name,category:p.category,unit:p.formatLabel||p.unit,quantity:lines[p.id]??0,stock:p.stock,price:Number(p.price??0)}));
     try{
-      const items=selected.map(p=>({productId:p.id,name:p.name,category:p.category,unit:p.formatLabel||p.unit,quantity:lines[p.id]??0,stock:p.stock,price:Number(p.price??0)}));
       const ref=doc(collection(db,'orders'));
       await setDoc(ref,{status:'pending',createdBy:user.uid,createdByEmail:user.email??'',createdAt:serverTimestamp(),items,totalItems:items.length,totalUnits});
       setLines({});notify('Pedido enviado y guardado en la nube.');
