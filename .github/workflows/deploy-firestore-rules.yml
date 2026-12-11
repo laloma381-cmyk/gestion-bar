@@ -1,0 +1,46 @@
+name: Publicar reglas de Firestore
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comprobar credenciales de Firebase
+        env:
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::error::Falta el secreto FIREBASE_SERVICE_ACCOUNT. Añade la clave JSON de una cuenta de servicio de Google Cloud con permisos para publicar reglas de Firestore."
+            exit 1
+          fi
+
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Autenticar en Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+
+      - name: Instalar Firebase CLI
+        run: npm install --global firebase-tools
+
+      - name: Validar configuración
+        run: |
+          test -f firebase.json
+          test -f firestore.rules
+          node -e "const c=require('./firebase.json'); if (!Array.isArray(c.firestore) || !c.firestore.some(x => x.database && x.rules === 'firestore.rules')) process.exit(1)"
+
+      - name: Publicar reglas de Firestore
+        run: firebase deploy --only firestore:rules --project weighty-sphinx-zdrm3 --non-interactive
