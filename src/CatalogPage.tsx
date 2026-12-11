@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Plus, Search, Minus, Pencil, Trash2, Package, X, Barcode } from 'lucide-react';
 
