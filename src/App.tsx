@@ -198,10 +198,8 @@ function Scanner({ onScan, onClose }: { onScan: (code: string) => void; onClose:
 }
 
 function Login() {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [name, setName] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const resetPassword = async () => {
@@ -225,23 +223,8 @@ function Login() {
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setBusy(true); setMessage('');
-    try {
-      if (mode === 'register') {
-        const registrationApp = initializeApp(firebaseConfig, `registration-${Date.now()}`);
-        const registrationAuth = getSecondaryAuth(registrationApp);
-        try {
-          const credential = await createSecondaryUser(registrationAuth, email.trim(), password);
-          if (name.trim()) await updateProfile(credential.user, { displayName: name.trim() });
-          await sendSecondaryVerification(credential.user);
-        } finally {
-          await signOutSecondary(registrationAuth);
-          await deleteApp(registrationApp);
-        }
-        setMessage('Cuenta creada. Confirma el enlace que enviamos a tu correo y vuelve a iniciar sesión.');
-      } else {
-        await signInWithEmailAndPassword(auth, email.trim(), password);
-      }
-    } catch (error) { setMessage(explain(error)); } finally { setBusy(false); }
+    try { await signInWithEmailAndPassword(auth, email.trim(), password); }
+    catch (error) { setMessage(explain(error)); } finally { setBusy(false); }
   };
   const google = async () => {
     setBusy(true); setMessage('');
@@ -269,15 +252,12 @@ function Login() {
       <div className="brand-mark login-mark">CB</div>
       <p className="eyebrow">GESTIÓN DIARIA</p><h1>CONTROL BAR</h1>
       <p className="muted">Almacén, eventos y tareas en un solo lugar.</p>
-      {message && <div className={message.startsWith('Cuenta creada') ? 'notice notice-success' : 'notice notice-error'}>{message}</div>}
-      <div className="login-tabs" role="tablist" aria-label="Acceso al equipo">
-        <span className="login-tab selected">Acceso de empleados</span>
-      </div>
+      {message && <div className='notice notice-error'>{message}</div>}
+      <div className="login-tabs" role="tablist" aria-label="Acceso al equipo"><span className="login-tab selected">Acceso del equipo</span></div>
       <form className="stack" onSubmit={submit}>
-        {false && mode === 'register' && <Field label="Nombre"><input required value={name} onChange={(e) => setName(e.target.value)} autoComplete="name"/></Field>}
-        <Field label="Correo electrónico"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email"/></Field>
-        <Field label="Contraseña"><input required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === 'register' ? 'new-password' : 'current-password'}/></Field>
-        <button className="button button-primary full" disabled={busy}>{busy ? 'Un momento…' : mode === 'register' ? 'Crear cuenta operativa' : 'Entrar'}</button>
+          <Field label="Correo electrónico"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email"/></Field>
+        <Field label="Contraseña"><input required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password"/></Field>
+        <button className="button button-primary full" disabled={busy}>{busy ? 'Un momento…' : 'Entrar'}</button>
       </form>
       {mode === 'login' && <div className="stack auth-help-actions">
         <button type="button" className="text-button" disabled={busy} onClick={() => void resetPassword()}>He olvidado mi contraseña</button>
