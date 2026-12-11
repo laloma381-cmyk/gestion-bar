@@ -23,6 +23,7 @@ type Props = {
   onBarcodeHandled: () => void;
 };
 const categories = ['Cerveza','Refrescos','Agua','Vino Tinto','Vino Blanco','Tinto de Verano','Whisky Primera Marca','whisky','Ginebra Primera Marca','Ginebra','Ron Primera Marca','Ron','Varios'];
+const VISION_API_URL = 'https://control-bar-vision.laloma729.workers.dev'; // La clave Gemini se guarda como secreto en Cloudflare.
 const units: Unit[] = ['cl','dl','L','ml','mg','g','kg','ud'];
 const unitNames: Record<Unit,string> = {cl:'centilitros (cl)',dl:'decilitros (dl)',L:'litros (L)',ml:'mililitros (ml)',mg:'miligramos (mg)',g:'gramos (g)',kg:'kilogramos (kg)',ud:'unidades (ud)'};
 const volumeLabel = (amount: number, unit: Unit) => `${new Intl.NumberFormat('es-ES',{maximumFractionDigits:3}).format(amount)} ${unit}`;
@@ -31,7 +32,7 @@ const empty = (): CatalogDraft => ({name:'',barcode:'',category:'',unit:'unidad'
 export default function CatalogPage({products,isResponsable,onSave,onStockChange,onDelete,notify,onStartScan,scannedBarcode,onBarcodeHandled}:Props) {
  const [search,setSearch]=useState(''); const [category,setCategory]=useState('ALL');
  const [editing,setEditing]=useState<CatalogProduct|null|false>(false);
- const [draft,setDraft]=useState<CatalogDraft>(empty()); const [stockPackages,setStockPackages]=useState(0); const [looseUnits,setLooseUnits]=useState(0); const [busy,setBusy]=useState(false); const [error,setError]=useState(''); const [lookupMessage,setLookupMessage]=useState('');
+ const [draft,setDraft]=useState<CatalogDraft>(empty()); const [stockPackages,setStockPackages]=useState(0); const [looseUnits,setLooseUnits]=useState(0); const [busy,setBusy]=useState(false); const [error,setError]=useState(''); const [lookupMessage,setLookupMessage]=useState(''); const [photoPreview,setPhotoPreview]=useState(''); const [visionBusy,setVisionBusy]=useState(false); const [photoError,setPhotoError]=useState('');
  const filtered=useMemo(()=>products.filter(p=>(category==='ALL'||p.category===category)&&`${p.name} ${p.brand??''} ${p.sku??''} ${p.category} ${p.formatLabel??''}`.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>a.name.localeCompare(b.name,'es')),[products,category,search]);
  const categoriesShown=categories;
  const open=(product:CatalogProduct|null)=>{const next=product?{...empty(),...product}:empty();const packSize=Math.max(1,Number(next.unitsPerPackage)||1);setEditing(product);setDraft(next);setStockPackages(product?Math.floor(product.stock/packSize):0);setLooseUnits(product?product.stock%packSize:0);setError('');setLookupMessage('');};
@@ -67,6 +68,28 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
   void lookup();
  },[scannedBarcode]);
  const set=(key:keyof CatalogDraft,value:string|number)=>setDraft(old=>({...old,[key]:value}));
+ const analyzePhoto=async(file?:File)=>{
+  if(!file)return;
+  setPhotoError('');
+  if(!['image/jpeg','image/png','image/webp'].includes(file.type)){setPhotoError('Usa una imagen JPG, PNG o WebP.');return;}
+  if(file.size>8*1024*1024){setPhotoError('La foto debe ocupar menos de 8 MB.');return;}
+  setVisionBusy(true);
+  try{
+   const dataUrl=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(new Error('No se pudo leer la foto.'));reader.readAsDataURL(file);});
+   setPhotoPreview(dataUrl);
+   const response=await fetch(VISION_API_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mimeType:file.type,imageBase64:dataUrl.split(',')[1]||''})});
+   const result=await response.json() as {name?:string;category?:string;formatLabel?:string;volumeAmount?:number|null;volumeUnit?:Unit;packageType?:CatalogDraft['packageType'];unitsPerPackage?:number;stockPackages?:number;observations?:string;error?:string};
+   if(!response.ok)throw new Error(result.error||'No se pudo analizar la fotografía.');
+   const categoryValue=categories.includes(result.category||'')?result.category!:'Varios';
+   const packSize=Math.max(1,Math.floor(Number(result.unitsPerPackage)||1));
+   const packs=Math.max(0,Math.floor(Number(result.stockPackages)||0));
+   const amount=result.volumeAmount===null||result.volumeAmount===undefined?undefined:Number(result.volumeAmount);
+   setStockPackages(packs);setLooseUnits(0);
+   setDraft(old=>({...old,name:result.name?.trim()||old.name,category:categoryValue,volumeAmount:amount??old.volumeAmount,volumeUnit:result.volumeUnit||old.volumeUnit,formatLabel:result.formatLabel||old.formatLabel,packageType:result.packageType||old.packageType,unitsPerPackage:packSize,stock:packs*packSize,notes:[old.notes?.trim(),result.observations?.trim()].filter(Boolean).join(' · ')}));
+   setLookupMessage('La IA ha reconocido la bebida. Revisa los datos y corrige lo que sea necesario antes de guardar.');
+  }catch(error){setPhotoError(error instanceof Error?error.message:'No se pudo analizar la fotografía.');}
+  finally{setVisionBusy(false);}
+ };
  const submit=async(e:FormEvent)=>{e.preventDefault();setError('');
   if(!draft.name.trim()||!draft.category.trim()||!Number.isFinite(draft.stock)||draft.stock<0||draft.minStock<0||draft.recommended<0||Number(draft.price)<0){setError('Revisa nombre, categoría, stock y precio.');return;}
   const amount=Number(draft.volumeAmount)||0; const unit=(draft.volumeUnit||'ud') as Unit;
@@ -88,7 +111,19 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
     <div className="catalog-controls"><span className="tag tag-green">{(p.unitsPerPackage??0)>1?`Stock · ${Math.floor(p.stock/(p.unitsPerPackage??1))} ${p.packageType==='caja'?'cajas':(p.packageType||'caja')+'s'} · ${p.stock} unidades`:`Stock disponible · ${p.stock} unidades`}</span><div className="catalog-stepper"><button className="stock-button" disabled={p.stock<=0} onClick={()=>void onStockChange(p,-1)} aria-label="Restar stock"><Minus size={16}/></button><button className="stock-button stock-plus" onClick={()=>void onStockChange(p,1)} aria-label="Sumar stock"><Plus size={16}/></button></div>{isResponsable&&<><button className="button button-small button-outline" onClick={()=>open(p)}><Pencil size={14}/>Editar</button><button className="icon-button danger" onClick={()=>void onDelete(p)} aria-label="Eliminar producto"><Trash2 size={16}/></button></>}</div>
    </article>)}</div>}
   {editing!==false&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setEditing(false);}}><section className="modal modal-wide" role="dialog" aria-modal="true" aria-label="Ficha de producto"><header className="modal-head"><h2>{editing?'Editar producto':'Nuevo producto'}</h2><button className="icon-button" onClick={()=>setEditing(false)} aria-label="Cerrar"><X/></button></header>
-   <form className="form-grid" onSubmit={submit}>{lookupMessage&&<div className="notice notice-info form-full">{lookupMessage}</div>}{error&&<div className="notice notice-error form-full">{error}</div>}
+   <form className="form-grid" onSubmit={submit}>
+    <div className="form-full photo-ai-panel">
+      <strong>Reconocer bebida con una foto</strong>
+      <p className="muted small">Haz una foto de la botella o caja, o selecciónala de la galería. La IA rellenará la ficha para que puedas revisarla.</p>
+      <div className="photo-ai-actions">
+       <label className="button button-primary"><Barcode size={17}/>Hacer foto<input type="file" accept="image/*" capture="environment" disabled={visionBusy} onChange={e=>{void analyzePhoto(e.target.files?.[0]);e.currentTarget.value='';}} hidden/></label>
+       <label className="button button-outline"><Plus size={17}/>Subir foto<input type="file" accept="image/jpeg,image/png,image/webp" disabled={visionBusy} onChange={e=>{void analyzePhoto(e.target.files?.[0]);e.currentTarget.value='';}} hidden/></label>
+      </div>
+      {photoPreview&&<img className="photo-ai-preview" src={photoPreview} alt="Foto seleccionada para reconocer la bebida"/>}
+      {visionBusy&&<p className="notice notice-info">Analizando la foto con IA…</p>}
+      {photoError&&<p className="notice notice-error">{photoError}</p>}
+    </div>
+    {lookupMessage&&<div className="notice notice-info form-full">{lookupMessage}</div>}{error&&<div className="notice notice-error form-full">{error}</div>}
     <label className="field">Nombre<input required maxLength={100} value={draft.name} onChange={e=>set('name',e.target.value)}/></label>
     <label className="field">Marca<input value={draft.brand??''} onChange={e=>set('brand',e.target.value)} placeholder="Marca"/></label>
     <label className="field">Categoría<select required value={draft.category} onChange={e=>set('category',e.target.value)}><option value="" disabled>Categoría de bebida</option>{categories.map(c=><option key={c} value={c}>{c}</option>)}</select></label>
