@@ -10,8 +10,14 @@ service cloud.firestore {
         && request.auth.token.email is string;
     }
     function isResponsable() {
-      return verified()
-        && request.auth.token.email.lower() == 'juanangelgarciajimenez4@gmail.com';
+      return verified() && (
+        request.auth.token.email.lower() == 'juanangelgarciajimenez4@gmail.com'
+        || (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.active == true
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'responsable'
+        )
+      );
     }
     function activeUser() {
       return verified()
@@ -55,8 +61,10 @@ service cloud.firestore {
         && request.resource.data.active == true;
       allow read: if activeUser() && (request.auth.uid == uid || isResponsable());
       allow update: if activeUser() && isResponsable()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'name', 'email'])
-        && request.resource.data.email == resource.data.email;
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'name', 'email', 'role'])
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.role in ['responsable', 'camarero']
+        && (request.auth.uid != uid || request.auth.token.email.lower() == 'juanangelgarciajimenez4@gmail.com');
       allow update: if activeUser() && request.auth.uid == uid && !isResponsable()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
       allow delete: if false;
@@ -76,7 +84,8 @@ service cloud.firestore {
         && request.resource.data.active == true;
       allow read: if activeUser();
       allow update: if activeUser() && isResponsable()
-        && request.resource.data.role == resource.data.role
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'name', 'role', 'lastSeen'])
+        && request.resource.data.role in ['responsable', 'camarero']
         && request.resource.data.email == resource.data.email;
       allow update: if activeUser() && request.auth.uid == uid && !isResponsable()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeen']);
