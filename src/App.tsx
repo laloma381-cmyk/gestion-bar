@@ -396,7 +396,7 @@ function App() {
       }),
       onSnapshot(collection(db, 'products'), (snapshot) => setProducts(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as Product))), (error) => setGlobalError(explain(error))),
       onSnapshot(collection(db, 'events'), (snapshot) => setEvents(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as BarEvent)).sort((a, b) => b.date.localeCompare(a.date))), (error) => setGlobalError(explain(error))),
-      onSnapshot(collection(db, 'tasks'), (snapshot) => setTasks(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as BarTask)).sort((a, b) => Number(a.completed) - Number(b.completed))), (error) => setGlobalError(explain(error))),
+      onSnapshot(isResponsable ? collection(db, 'tasks') : query(collection(db, 'tasks'), where('assignee', 'in', [user.uid, 'team'])), (snapshot) => setTasks(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as BarTask)).sort((a, b) => Number(a.completed) - Number(b.completed))), (error) => setGlobalError(explain(error))),
     ];
     const movementQuery = isResponsable ? collection(db, 'movements') : query(collection(db, 'movements'), where('userId', '==', user.uid));
     unsubscribers.push(onSnapshot(movementQuery, (snapshot) => setMovements(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as Movement)).sort((a, b) => (b.createdAt?.toDate?.().getTime() ?? 0) - (a.createdAt?.toDate?.().getTime() ?? 0))), (error) => setGlobalError(explain(error))));
