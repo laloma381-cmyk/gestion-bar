@@ -695,7 +695,7 @@ function OrderPage({ products, user, notify, isResponsable }: { products: Produc
   useEffect(()=>onSnapshot(collection(db,'orders'),snap=>{const cloud=snap.docs.map(d=>({id:d.id,...d.data()} as SavedOrder));setOrders(current=>{const local=current.filter(o=>o.id.startsWith('local-'));const merged=[...cloud,...local];localStorage.setItem('control-bar-orders',JSON.stringify(local));return merged.sort((x,y)=>new Date(typeof y.createdAt==='string'?y.createdAt:y.createdAt?.toDate?.()?.toISOString()??0).getTime()-new Date(typeof x.createdAt==='string'?x.createdAt:x.createdAt?.toDate?.()?.toISOString()??0).getTime());});},()=>{/* El modo personal local sigue disponible aunque Firestore aún no tenga las reglas nuevas. */}),[]);
   const selected=products.filter(p=>(lines[p.id]??0)>0);
   const totalUnits=selected.reduce((sum,p)=>sum+(lines[p.id]??0),0);
-  const setQty=(id:string,value:number)=>setLines(old=>({...old,[id]:Math.max(0,Math.floor(Number.isFinite(value)?value:0))}));
+  const setQty=(id:string,value:number)=>setLines(old=>{const next={...old};const qty=Math.max(0,Math.floor(Number.isFinite(value)?value:0));if(qty===0)delete next[id];else next[id]=qty;return next;});
   const suggested=(p:Product)=>Math.max(0,p.stock<p.minStock?Math.max(p.recommended,p.minStock-p.stock):0);
   const fillSuggested=()=>setLines(Object.fromEntries(products.map(p=>[p.id,suggested(p)]).filter(([,q])=>Number(q)>0)));
   const saveOrder=async()=>{
@@ -723,7 +723,7 @@ function OrderPage({ products, user, notify, isResponsable }: { products: Produc
       {products.length===0?<Empty icon={<Package/>} title="Todavía no hay productos" text="Registra primero bebidas y productos en el catálogo."/>:
       <div className="order-product-list">{[...products].sort((x,y)=>x.name.localeCompare(y.name,'es')).map(p=><article className="order-product-row" key={p.id}>
         <div className="order-product-info"><b>{p.name}</b><small>{p.brand? p.brand+' · ':''}{p.category} · {p.formatLabel||p.unit}</small><small>Stock: {p.stock} · Mínimo: {p.minStock}</small></div>
-        <label className="order-qty"><span>Cantidad</span><input aria-label={'Cantidad de '+p.name} type="number" min="0" step="1" value={lines[p.id]??0} onChange={e=>setQty(p.id,Number(e.target.value))}/></label>
+        <div className="order-qty"><span>Cantidad a pedir</span><div className="order-qty-control"><button type="button" className="order-qty-step" aria-label="Restar una unidad" disabled={!lines[p.id]} onClick={()=>setQty(p.id,(lines[p.id]??0)-1)}>−</button><input aria-label={'Cantidad de '+p.name} type="number" inputMode="numeric" min="0" step="1" placeholder="0" value={lines[p.id]||''} onChange={e=>setQty(p.id,e.target.value===""?0:Number(e.target.value))}/><button type="button" className="order-qty-step" aria-label="Añadir una unidad" onClick={()=>setQty(p.id,(lines[p.id]??0)+1)}>+</button></div></div>
       </article>)}</div>}
       <div className="inline-actions"><button className="button button-outline" onClick={()=>setLines({})}>Vaciar pedido</button><button className="button button-primary" disabled={saving||!selected.length} onClick={()=>void saveOrder()}><ShoppingCart size={17}/>{saving?'Enviando…':'Guardar y enviar pedido'}</button></div>
     </div>
