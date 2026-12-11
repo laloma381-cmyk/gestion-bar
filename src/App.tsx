@@ -362,20 +362,18 @@ function App() {
     } else {
       const stored = existing.data();
       if (stored.active !== true) { await signOut(auth); throw new Error('Tu cuenta está desactivada. Contacta con la persona responsable.'); }
+      const role: Role = current.email.toLowerCase() === OWNER_EMAIL ? 'responsable' : 'camarero';
+      if (stored.role !== role) await setDoc(userRef, { role }, { merge: true });
       const directoryRef = doc(db, 'staff_directory', current.uid);
       const directorySnapshot = await getDoc(directoryRef);
       if (!directorySnapshot.exists()) {
-        const role: Role = current.email.toLowerCase() === OWNER_EMAIL
-          ? 'responsable'
-          : stored.role === 'responsable' ? 'responsable' : 'camarero';
         await setDoc(directoryRef, {
-          uid: current.uid,
-          email: current.email,
+          uid: current.uid, email: current.email,
           name: stored.name || current.displayName || current.email.split('@')[0],
-          role,
-          active: true,
-          createdAt: serverTimestamp(),
+          role, active: true, createdAt: serverTimestamp(),
         });
+      } else if (directorySnapshot.data().role !== role) {
+        await setDoc(directoryRef, { role }, { merge: true });
       }
     }
   };
@@ -872,7 +870,7 @@ function TasksPage({ tasks, staff, user, isResponsable, filter, setFilter, onNew
     try { await batch.commit(); notify('Plantilla de día tranquilo añadida al equipo.'); }
     catch (error) { onError(error); }
   };
-  return <section><PageHeading eyebrow="ORGANIZACIÓN DEL EQUIPO" title="Tareas diarias" description="Reparte el trabajo y marca lo que ya está hecho." action={<><button className="button button-outline" onClick={() => void createCalmDay()}><ClipboardList size={17}/>Día tranquilo</button><button className="button button-primary" onClick={onNew}><Plus size={18}/>Nueva tarea</button></>}/>
+  return <section><PageHeading eyebrow="ORGANIZACIÓN DEL EQUIPO" title="Tareas diarias" description="Reparte el trabajo y marca lo que ya está hecho." action={isResponsable && <><button className="button button-outline" onClick={() => void createCalmDay()}><ClipboardList size={17}/>Día tranquilo</button><button className="button button-primary" onClick={onNew}><Plus size={18}/>Nueva tarea</button></>}/>
     <div className="filter-tabs">{[['pendientes', 'Pendientes'], ['completadas', 'Completadas'], ['mías', 'Mías']].map(([value, label]) => <button key={value} className={filter === value ? 'filter-tab selected' : 'filter-tab'} onClick={() => setFilter(value)}>{label}</button>)}</div>
     {shown.length ? <div className="task-list">{shown.map((task) => <article className={`task-card ${task.completed ? 'task-done' : ''}`} key={task.id}>
       <button className={`check-task ${task.completed ? 'checked' : ''}`} onClick={() => void toggle(task)} aria-label={task.completed ? 'Reabrir tarea' : 'Marcar realizada'}><Check size={18}/></button>
@@ -983,15 +981,6 @@ function ActivityPage({ isResponsable, isTotalOwner, user, products, movements, 
       onNotify(active ? `Cuenta de ${member.email} activada.` : `Cuenta de ${member.email} desactivada.`);
     } catch (error) { onError(error); }
   };
-  const setRole = async (member: Staff, role: Role) => {
-    try {
-      const batch = writeBatch(db);
-      batch.update(doc(db, 'users', member.uid), { role });
-      batch.update(doc(db, 'staff_directory', member.uid), { role });
-      await batch.commit();
-      onNotify(`Rol de ${member.email} actualizado a ${role === 'responsable' ? 'Responsable' : 'Camarero'}.`);
-    } catch (error) { onError(error); }
-  };
   const createStaff = async (event: FormEvent) => {
     event.preventDefault(); setCreating(true);
     const secondary = initializeApp(firebaseConfig, `staff-create-${Date.now()}`);
@@ -1025,9 +1014,7 @@ function ActivityPage({ isResponsable, isTotalOwner, user, products, movements, 
         <article className="panel-card"><div className="card-heading"><div><h2>Gestión de equipo</h2><p className="muted">Los nuevos usuarios entran como camareros.</p></div><Users size={21}/></div>
           {isTotalOwner && <button className="button button-primary" onClick={() => setCreateOpen(true)}><UserPlus size={17}/>Crear cuenta operativa</button>}
           <div className="staff-list">{directory.map((member) => <div className="staff-row" key={member.uid}><span className="avatar">{(member.name || member.email).charAt(0).toUpperCase()}</span><span className="staff-copy"><b>{member.name || member.email}</b><small>{member.email}</small></span>
-            {isTotalOwner && member.email.toLowerCase() !== OWNER_EMAIL
-              ? <select className="role-select" aria-label={`Rol de ${member.email}`} value={member.role} onChange={(event) => void setRole(member, event.target.value as Role)}><option value="camarero">Camarero</option><option value="responsable">Responsable</option></select>
-              : <span className="staff-role">{member.email.toLowerCase() === OWNER_EMAIL ? 'Gestor total' : member.role === 'responsable' ? 'Responsable' : 'Camarero'}</span>}
+            <span className="staff-role">{member.email.toLowerCase() === OWNER_EMAIL ? 'Gestor total' : 'Empleado'}</span>
             <span className={`status-dot ${member.active ? 'online' : ''}`}/>{isTotalOwner && member.email.toLowerCase() !== OWNER_EMAIL && <button className={`button button-small ${member.active ? 'button-outline' : 'button-primary'}`} onClick={() => void setActive(member)}>{member.active ? 'Desactivar' : 'Activar'}</button>}</div>)}</div>
         </article>
       </div>
