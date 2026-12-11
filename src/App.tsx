@@ -584,7 +584,7 @@ function App() {
         try { await deleteDoc(doc(db, 'products', product.id)); notify('Producto eliminado.'); }
         catch (error) { setGlobalError(explain(error)); }
       }} notify={notify}/>}
-      {tab === 'order' && <OrderPage products={products} user={user} notify={notify}/> }
+      {tab === 'order' && <OrderPage products={products} user={user} notify={notify} isResponsable={isResponsable}/> }
       {tab === 'events' && <section>
         <PageHeading eyebrow="CELEBRACIONES" title="Eventos" description="Registra consumos especiales y descuenta existencias de forma atómica." action={<button className="button button-primary" onClick={() => setEventDialog(true)}><Plus size={18}/>Nuevo evento</button>}/>
         {events.length ? <div className="event-list">{events.map((event) => <article className="event-card" key={event.id}>
@@ -684,40 +684,53 @@ function ProductEditor({ product, initialCode, onClose, onSave }: {
   </Modal>;
 }
 
-function OrderPage({ products, user, notify }: { products: Product[]; user: User; notify: (message: string) => void }) {
-  const needed = products.filter((p) => p.stock < p.minStock);
-  const [quantities, setQuantities] = useState<Record<string, number>>({});
-  const [saving, setSaving] = useState(false);
-  const amount = (product: Product) => quantities[product.id] ?? Math.max(product.recommended, product.minStock - product.stock);
-  const text = needed.map((p) => `• ${p.name}: ${amount(p)} ${p.unit} (disponible ${p.stock}, mínimo ${p.minStock})`).join('\n');
-  const saveOrder = async () => {
-    if (!needed.length) return;
-    setSaving(true);
-    try {
-      const orderRef = doc(collection(db, 'orders'));
-      await setDoc(orderRef, {
-        status: 'draft',
-        createdBy: user.uid,
-        createdByEmail: user.email ?? '',
-        createdAt: serverTimestamp(),
-        items: needed.map((p) => ({
-          productId: p.id, name: p.name, category: p.category, unit: p.unit,
-          stock: p.stock, minStock: p.minStock, deficit: p.minStock - p.stock,
-          quantity: amount(p), price: Number(p.price ?? 0),
-        })),
-        totalItems: needed.length,
-        totalUnits: needed.reduce<number>((sum, p) => sum + amount(p), 0),
-      });
-      notify('Pedido guardado en CONTROL BAR. Ya puedes consultarlo desde este dispositivo y los demás usuarios autorizados.');
-    } catch (error) {
-      notify(`No se pudo guardar el pedido: ${explain(error)}`);
-    } finally { setSaving(false); }
+function OrderPage({ products, user, notify, isResponsable }: { products: Product[]; user: User; notify: (message: string) => void; isResponsable: boolean }) {
+  type OrderLine = { productId: string; name: string; category: string; unit: string; quantity: number; stock: number; price: number };
+  type SavedOrder = { id: string; status: string; createdBy: string; createdByEmail?: string; createdAt?: { toDate?: () => Date }; items: OrderLine[]; totalItems?: number; totalUnits?: number };
+  const [lines,setLines]=useState<Record<string,number>>({});
+  const [orders,setOrders]=useState<SavedOrder[]>([]);
+  const [saving,setSaving]=useState(false);
+  const [filter,setFilter]=useState<'all'|'mine'>('all');
+  const [error,setError]=useState('');
+  useEffect(()=>onSnapshot(collection(db,'orders'),snap=>setOrders(snap.docs.map(d=>({id:d.id,...d.data()} as SavedOrder)).sort((x,y)=>(y.createdAt?.toDate?.()?.getTime()??0)-(x.createdAt?.toDate?.()?.getTime()??0))),reason=>setError(explain(reason))),[]);
+  const selected=products.filter(p=>(lines[p.id]??0)>0);
+  const totalUnits=selected.reduce((sum,p)=>sum+(lines[p.id]??0),0);
+  const setQty=(id:string,value:number)=>setLines(old=>({...old,[id]:Math.max(0,Math.floor(Number.isFinite(value)?value:0))}));
+  const suggested=(p:Product)=>Math.max(0,p.stock<p.minStock?Math.max(p.recommended,p.minStock-p.stock):0);
+  const fillSuggested=()=>setLines(Object.fromEntries(products.map(p=>[p.id,suggested(p)]).filter(([,q])=>Number(q)>0)));
+  const saveOrder=async()=>{
+    if(!selected.length){setError('Añade al menos un producto y una cantidad al pedido.');return;}
+    setSaving(true);setError('');
+    try{
+      const items=selected.map(p=>({productId:p.id,name:p.name,category:p.category,unit:p.formatLabel||p.unit,quantity:lines[p.id]??0,stock:p.stock,price:Number(p.price??0)}));
+      const ref=doc(collection(db,'orders'));
+      await setDoc(ref,{status:'pending',createdBy:user.uid,createdByEmail:user.email??'',createdAt:serverTimestamp(),items,totalItems:items.length,totalUnits});
+      setLines({});notify('Pedido enviado. Ya aparece en el historial para su revisión.');
+    }catch(reason){setError('No se pudo guardar el pedido: '+explain(reason));}
+    finally{setSaving(false);}
   };
-  const exportCsv = () => {
-    const rows = [['Producto', 'Disponible', 'Mínimo', 'Déficit', 'Cantidad a pedir', 'Unidad', 'Precio unidad', 'Actualizado'], ...needed.map((p) => [p.name, p.stock, p.minStock, p.minStock - p.stock, amount(p), p.unit, Number(p.price ?? 0).toFixed(2), stamp(p.updatedAt)])];
-    downloadFile('pedido-proveedor.csv', rows.map((row) => row.map(csvCell).join(',')).join('\n'), 'text/csv;charset=utf-8');
+  const changeStatus=async(order:SavedOrder,status:'approved'|'received')=>{
+    try{await setDoc(doc(db,'orders',order.id),{status,reviewedBy:user.uid,reviewedAt:serverTimestamp()},{merge:true});notify(status==='approved'?'Pedido aprobado.':'Pedido marcado como recibido.');}
+    catch(reason){setError(explain(reason));}
   };
-  return <section><PageHeading eyebrow="REPOSICIÓN" title="Pedido al proveedor" description="Productos por debajo del stock mínimo. Puedes ajustar cantidades, guardar el pedido y exportarlo." action={needed.length > 0 && <><button className="button button-outline" onClick={() => { void navigator.clipboard.writeText(text).then(() => notify('Pedido copiado.')).catch(() => notify('No se pudo copiar.')); }}><Copy size={17}/>Copiar pedido</button><button className="button button-outline" onClick={exportCsv}><FileDown size={17}/>CSV</button><button className="button button-outline" disabled={saving} onClick={() => void saveOrder()}><ShoppingCart size={17}/>{saving?'Guardando…':'Guardar pedido'}</button><button className="button button-primary" onClick={() => window.print()}>Imprimir</button></>}/>{needed.length ? <div className="table-wrap"><table><thead><tr><th>Producto</th><th>Disponible</th><th>Mínimo</th><th>Déficit</th><th>Cantidad a pedir</th><th>Actualizado</th></tr></thead><tbody>{needed.map((p) => <tr key={p.id}><td><b>{p.name}</b><small>{p.category}</small></td><td><span className="low-number">{p.stock} {p.unit}</span></td><td>{p.minStock}</td><td>{p.minStock - p.stock}</td><td><div className="quantity-input"><input aria-label={`Cantidad a pedir de ${p.name}`} type="number" min="0" value={amount(p)} onChange={(e) => setQuantities((old) => ({ ...old, [p.id]: Math.max(0, Number(e.target.value)) }))}/><span>{p.unit}</span></div></td><td>{stamp(p.updatedAt)}</td></tr>)}</tbody></table><p className="muted small">El pedido guardado conserva una copia de las cantidades y precios del momento de creación.</p></div> : <Empty icon={<ShoppingCart/>} title="No hay reposición pendiente" text="Todos los productos están en su mínimo o por encima. Ajusta el stock mínimo desde el catálogo para activar la reposición automática."/>}</section>;
+  const visibleOrders=orders.filter(o=>filter==='all'||o.createdBy===user.uid);
+  const statusLabel=(s:string)=>s==='pending'?'Pendiente':s==='approved'?'Aprobado':s==='received'?'Recibido':'Borrador';
+  return <section>
+    <PageHeading eyebrow="COMPRAS Y REPOSICIÓN" title="Pedidos" description="Prepara pedidos manuales, envíalos y consulta su estado." action={<><button className="button button-outline" onClick={fillSuggested}>Rellenar reposición sugerida</button><button className="button button-primary" disabled={saving||!selected.length} onClick={()=>void saveOrder()}><ShoppingCart size={17}/>{saving?'Enviando…':'Enviar pedido'}</button></>}/>
+    {error&&<div className="notice notice-error">{error}</div>}
+    <div className="order-compose">
+      <div className="audit-heading"><div><h2>Crear pedido</h2><p className="muted">Selecciona cualquier producto, aunque tenga stock suficiente.</p></div><span className="tag tag-blue">{selected.length} productos · {totalUnits} unidades</span></div>
+      {products.length===0?<Empty icon={<Package/>} title="Todavía no hay productos" text="Registra primero bebidas y productos en el catálogo."/>:
+      <div className="order-product-list">{[...products].sort((x,y)=>x.name.localeCompare(y.name,'es')).map(p=><article className="order-product-row" key={p.id}>
+        <div className="order-product-info"><b>{p.name}</b><small>{p.brand? p.brand+' · ':''}{p.category} · {p.formatLabel||p.unit}</small><small>Stock: {p.stock} · Mínimo: {p.minStock}</small></div>
+        <label className="order-qty"><span>Cantidad</span><input aria-label={'Cantidad de '+p.name} type="number" min="0" step="1" value={lines[p.id]??0} onChange={e=>setQty(p.id,Number(e.target.value))}/></label>
+      </article>)}</div>}
+      <div className="inline-actions"><button className="button button-outline" onClick={()=>setLines({})}>Vaciar pedido</button><button className="button button-primary" disabled={saving||!selected.length} onClick={()=>void saveOrder()}><ShoppingCart size={17}/>{saving?'Enviando…':'Guardar y enviar pedido'}</button></div>
+    </div>
+    <div className="audit-heading"><div><h2>Historial de pedidos</h2><p className="muted">Pedidos sincronizados entre los dispositivos autorizados.</p></div><div className="filter-tabs"><button className={filter==='all'?'filter-tab selected':'filter-tab'} onClick={()=>setFilter('all')}>Todos</button><button className={filter==='mine'?'filter-tab selected':'filter-tab'} onClick={()=>setFilter('mine')}>Los míos</button></div></div>
+    {visibleOrders.length===0?<Empty icon={<ShoppingCart/>} title="Todavía no hay pedidos guardados" text="Crea el primer pedido arriba; aparecerá aquí cuando se guarde."/>:
+      <div className="saved-order-list">{visibleOrders.map(order=><article className="saved-order-card" key={order.id}><div className="saved-order-head"><div><b>Pedido · {stamp(order.createdAt)}</b><small>{order.createdByEmail||'Usuario'} · {order.totalItems??order.items?.length??0} productos · {order.totalUnits??0} unidades</small></div><span className={order.status==='received'?'tag tag-green':order.status==='approved'?'tag tag-blue':'tag tag-amber'}>{statusLabel(order.status)}</span></div><div className="saved-order-items">{(order.items??[]).map((item,i)=><span key={item.productId||i}>{item.name}: <b>{item.quantity} {item.unit}</b></span>)}</div>{isResponsable&&order.status!=='received'&&<div className="inline-actions">{order.status==='pending'&&<button className="button button-small button-outline" onClick={()=>void changeStatus(order,'approved')}>Aprobar pedido</button>}<button className="button button-small button-primary" onClick={()=>void changeStatus(order,'received')}>Marcar recibido</button></div>}</article>)}</div>}
+  </section>;
 }
 
 function EventEditor({ products, onClose, onSave }: {
