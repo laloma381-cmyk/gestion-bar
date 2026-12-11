@@ -100,25 +100,39 @@ function csvCell(value: unknown) { return `"${String(value ?? '').replaceAll('"'
 
 function PWAInstallButton({ compact = false }: { compact?: boolean }) {
   const [prompt, setPrompt] = useState<InstallPrompt | null>(null);
-  const [iosHelp, setIosHelp] = useState(false);
+  const [help, setHelp] = useState(false);
+  const [alreadyInstalled, setAlreadyInstalled] = useState(false);
+  const [platform, setPlatform] = useState<'ios' | 'android' | 'desktop'>('desktop');
   useEffect(() => {
+    const ua = navigator.userAgent;
+    setPlatform(/iPhone|iPad|iPod/i.test(ua) ? 'ios' : /Android/i.test(ua) ? 'android' : 'desktop');
+    const standalone = window.matchMedia('(display-mode: standalone)').matches
+      || ('standalone' in navigator && Boolean((navigator as Navigator & { standalone?: boolean }).standalone));
+    setAlreadyInstalled(standalone);
     const handler = (event: Event) => { event.preventDefault(); setPrompt(event as InstallPrompt); };
     window.addEventListener('beforeinstallprompt', handler);
     return () => window.removeEventListener('beforeinstallprompt', handler);
   }, []);
   const install = async () => {
-    if (!prompt) { setIosHelp(true); return; }
+    if (alreadyInstalled) { setHelp(true); return; }
+    if (!prompt) { setHelp(true); return; }
     await prompt.prompt();
-    await prompt.userChoice;
+    const choice = await prompt.userChoice;
+    if (choice.outcome === 'accepted') setAlreadyInstalled(true);
     setPrompt(null);
   };
   return <>
-    <button className={compact ? 'icon-button' : 'button button-soft'} onClick={install} aria-label="Instalar aplicación">
-      <Download size={18}/>{!compact && <span>Instalar app</span>}
+    <button className={compact ? 'icon-button' : 'button button-soft'} onClick={() => void install()} aria-label="Instalar aplicación">
+      <Download size={18}/>{!compact && <span>{alreadyInstalled ? 'Aplicación instalada' : 'Instalar app'}</span>}
     </button>
-    {iosHelp && <Modal title="Instalar CONTROL BAR en iPhone" onClose={() => setIosHelp(false)}>
-      <ol className="steps"><li>Abre esta página en <b>Safari</b>.</li><li>Toca el botón <b>Compartir</b> (el cuadrado con flecha).</li><li>Elige <b>Añadir a pantalla de inicio</b> y confirma.</li></ol>
-      <button className="button button-primary full" onClick={() => setIosHelp(false)}>Entendido</button>
+    {help && <Modal title={alreadyInstalled ? 'CONTROL BAR ya está instalada' : 'Instalar CONTROL BAR'} onClose={() => setHelp(false)}>
+      {alreadyInstalled ? <p>La aplicación ya está instalada en este dispositivo. Busca el icono de CONTROL BAR en la pantalla de inicio.</p>
+        : platform === 'ios'
+          ? <ol className="steps"><li>Abre esta página en <b>Safari</b>.</li><li>Toca <b>Compartir</b>.</li><li>Elige <b>Añadir a pantalla de inicio</b> y confirma.</li></ol>
+          : platform === 'android'
+            ? <ol className="steps"><li>Abre CONTROL BAR en <b>Google Chrome</b>.</li><li>Toca el menú de los tres puntos <b>⋮</b>.</li><li>Selecciona <b>Instalar aplicación</b> o <b>Añadir a pantalla de inicio</b>.</li><li>Confirma la instalación.</li></ol>
+            : <ol className="steps"><li>Abre esta página en Chrome o Edge.</li><li>Abre el menú del navegador.</li><li>Selecciona <b>Instalar CONTROL BAR</b> o <b>Instalar aplicación</b>.</li></ol>}
+      <button className="button button-primary full" onClick={() => setHelp(false)}>Entendido</button>
     </Modal>}
   </>;
 }
