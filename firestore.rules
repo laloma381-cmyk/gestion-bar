@@ -103,6 +103,17 @@ service cloud.firestore {
       allow delete: if activeUser() && isResponsable();
     }
 
+    match /orders/{orderId} {
+      allow read: if activeUser();
+      allow create: if activeUser()
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.status == 'draft'
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.createdAt is timestamp;
+      allow update, delete: if activeUser() && isResponsable();
+    }
+
     match /movements/{movementId} {
       allow read: if activeUser() && (isResponsable() || resource.data.userId == request.auth.uid);
       allow create: if activeUser() && validMovement(request.resource.data);
