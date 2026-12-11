@@ -450,3 +450,7 @@ body,.app-shell{background:#f8fafc;color:#0f172a}
 .format-select-row .field{min-width:0;margin:0}
 .format-select-row select,.format-select-row input{width:100%;min-height:48px;font-size:16px}
 @media(max-width:520px){.format-select-row{grid-template-columns:1fr 1fr;gap:8px}.format-select-row .field>span{font-size:12px}}
+
+/* Escáner desde el catálogo */
+.catalog-heading-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+@media(max-width:520px){.catalog-heading-actions{width:100%}.catalog-heading-actions .button{flex:1;justify-content:center}}
