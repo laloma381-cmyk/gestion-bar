@@ -75,6 +75,18 @@ function stamp(value?: { toDate?: () => Date } | string) {
   return date ? date.toLocaleString('es-ES', { dateStyle: 'short', timeStyle: typeof value === 'string' ? undefined : 'short' }) : '—';
 }
 function explain(error: unknown) {
+  const code = error && typeof error === 'object' && 'code' in error
+    ? String((error as { code?: unknown }).code ?? '')
+    : '';
+  const friendly: Record<string, string> = {
+    'auth/operation-not-allowed': 'Este método de acceso no está activado en Firebase Authentication. Activa Google o Correo electrónico/contraseña.',
+    'auth/unauthorized-domain': 'Este dominio no está autorizado en Firebase Authentication. Añade laloma381-cmyk.github.io en Dominios autorizados.',
+    'auth/email-already-in-use': 'Ese correo ya tiene una cuenta. Inicia sesión en lugar de crear otra.',
+    'auth/invalid-credential': 'El correo o la contraseña no son correctos.',
+    'auth/weak-password': 'La contraseña debe tener al menos 6 caracteres.',
+    'permission-denied': 'Firebase ha rechazado la operación por permisos de Firestore. Comprueba que has publicado las reglas actualizadas.',
+  };
+  if (friendly[code]) return friendly[code];
   return error instanceof Error ? error.message.replace('Firebase: ', '') : 'No se pudo completar la operación.';
 }
 function downloadFile(name: string, content: string, type = 'application/json') {
@@ -170,6 +182,13 @@ function Login() {
     setBusy(true); setMessage('');
     try {
       const provider = new GoogleAuthProvider();
+      const mobileOrInstalled =
+        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+        window.matchMedia('(display-mode: standalone)').matches;
+      if (mobileOrInstalled) {
+        await signInWithRedirect(auth, provider);
+        return;
+      }
       try {
         await signInWithPopup(auth, provider);
       } catch (error) {
