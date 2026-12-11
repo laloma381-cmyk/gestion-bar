@@ -57,12 +57,12 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
     <label className="field">Marca<input value={draft.brand??''} onChange={e=>set('brand',e.target.value)} placeholder="Marca"/></label>
     <label className="field">Categoría<select value={draft.category} onChange={e=>set('category',e.target.value)}>{categoriesShown.map(c=><option key={c}>{c}</option>)}</select></label>
     <div className="field form-full"><span>Formatos habituales</span><div className="format-presets">{[['20','cl'],['25','cl'],['33','cl'],['500','ml'],['750','ml'],['1','L'],['1.5','L'],['2','L'],['5','L']].map(([amount,unit])=><button type="button" className={Number(draft.volumeAmount)===Number(amount)&&draft.volumeUnit===unit?'chip-button selected':'chip-button'} key={amount+unit} onClick={()=>{set('volumeAmount',Number(amount));set('volumeUnit',unit);}}>{amount.replace('.',',')} {unit}</button>)}</div></div>
-    <label className="field">Formato / cantidad<input type="number" min="0" step="0.001" value={draft.volumeAmount??0} onChange={e=>set('volumeAmount',Number(e.target.value))}/></label>
+    <label className="field">Formato / cantidad<input type="number" min="0" step="0.001" value={draft.volumeAmount??''} placeholder="Cantidad del envase" onChange={e=>set('volumeAmount',Number(e.target.value))}/></label>
     <label className="field">Unidad de formato<select value={draft.volumeUnit??'cl'} onChange={e=>set('volumeUnit',e.target.value)}>{units.map(u=><option key={u}>{u}</option>)}</select></label>
-    <label className="field">Precio por unidad (€)<input type="number" min="0" step="0.01" value={draft.price??0} onChange={e=>set('price',Number(e.target.value))}/></label>
-    <label className="field">Stock disponible<input required type="number" min="0" max="1000000" value={draft.stock} onChange={e=>set('stock',Number(e.target.value))}/></label>
-    <label className="field">Stock mínimo<input required type="number" min="0" max="1000000" value={draft.minStock} onChange={e=>set('minStock',Number(e.target.value))}/></label>
-    <label className="field">Cantidad recomendada<input required type="number" min="0" max="1000000" value={draft.recommended} onChange={e=>set('recommended',Number(e.target.value))}/></label>
+    <label className="field">Precio por unidad (€)<input type="number" min="0" step="0.01" value={draft.price||''} placeholder="Introduce el precio" onChange={e=>set('price',Number(e.target.value))}/></label>
+    <label className="field">Stock disponible<input required type="number" min="0" max="1000000" value={draft.stock||''} placeholder="Escribe el stock" onChange={e=>set('stock',Number(e.target.value))}/></label>
+    <label className="field">Stock mínimo<input required type="number" min="0" max="1000000" value={draft.minStock||''} placeholder="Escribe el mínimo" onChange={e=>set('minStock',Number(e.target.value))}/></label>
+    <label className="field">Cantidad recomendada<input required type="number" min="0" max="1000000" value={draft.recommended||''} placeholder="Escribe la cantidad" onChange={e=>set('recommended',Number(e.target.value))}/></label>
     <label className="field">SKU / referencia<input value={draft.sku??''} onChange={e=>set('sku',e.target.value)}/></label>
     <label className="field">Código de barras<input value={draft.barcode} onChange={e=>set('barcode',e.target.value)}/></label>
     <label className="field">Observaciones<textarea rows={2} value={draft.notes??''} onChange={e=>set('notes',e.target.value)}/></label>
