@@ -37,7 +37,7 @@ import { initializeApp, deleteApp } from 'firebase/app';
 import { Html5Qrcode } from 'html5-qrcode';
 import {
   Activity, AlertTriangle, Archive, Barcode, Beer, Check, CheckCircle2, ClipboardList,
-  Copy, Download, FileDown, Filter, LayoutDashboard, LogOut, Minus, Package, Plus,
+  Download, FileDown, Filter, LayoutDashboard, LogOut, Minus, Package, Plus,
   Search, Settings, Shield, ShoppingCart, Trash2, Upload, UserPlus, Users, Wifi, WifiOff,
   X,
 } from 'lucide-react';
