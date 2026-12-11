@@ -706,7 +706,7 @@ function OrderPage({ products, user, notify }: { products: Product[]; user: User
           quantity: amount(p), price: Number(p.price ?? 0),
         })),
         totalItems: needed.length,
-        totalUnits: needed.reduce((sum, p) => sum + amount(p), 0),
+        totalUnits: needed.reduce<number>((sum, p) => sum + amount(p), 0),
       });
       notify('Pedido guardado en CONTROL BAR. Ya puedes consultarlo desde este dispositivo y los demás usuarios autorizados.');
     } catch (error) {
