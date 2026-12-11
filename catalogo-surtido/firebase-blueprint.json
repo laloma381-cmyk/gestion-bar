@@ -1,0 +1,142 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Registered product with explicit format/volume (e.g., 33cl, 500ml, 1L, 1,5L) and category.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who owns this product record."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Product name."
+        },
+        "brand": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80,
+          "description": "Brand or manufacturer name."
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Product category name."
+        },
+        "volumeAmount": {
+          "type": "number",
+          "description": "Numeric quantity of the format (e.g., 33, 500, 1, 1.5)."
+        },
+        "volumeUnit": {
+          "type": "string",
+          "enum": ["ml", "cl", "L", "g", "kg", "ud"],
+          "description": "Measurement unit of the format."
+        },
+        "formatLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Human-readable normalized format label (e.g., 33 cl, 500 ml, 1 L, 1,5 L)."
+        },
+        "normalizedMl": {
+          "type": "number",
+          "description": "Normalized volume in milliliters for liquid sorting and €/L calculation (0 for non-liquid units)."
+        },
+        "price": {
+          "type": "number",
+          "description": "Unit price in EUR."
+        },
+        "stock": {
+          "type": "integer",
+          "description": "Available units in stock."
+        },
+        "sku": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64,
+          "description": "Optional internal reference or barcode."
+        },
+        "notes": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300,
+          "description": "Optional product notes."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "brand",
+        "category",
+        "volumeAmount",
+        "volumeUnit",
+        "formatLabel",
+        "normalizedMl",
+        "price",
+        "stock",
+        "sku",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Custom user-defined product category.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who owns this category."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Category display name."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp."
+        }
+      },
+      "required": ["ownerId", "name", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Registered products owned by authenticated users."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Custom product categories created by authenticated users."
+    }
+  }
+}

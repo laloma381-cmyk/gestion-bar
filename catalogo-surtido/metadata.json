@@ -1,0 +1,6 @@
+{
+  "name": "Surtido — Registro de Productos",
+  "description": "Gestor de catálogo e inventario para registrar productos con su formato exacto (33cl, 500ml, 1L, 1,5L, etc.) y categoría.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
