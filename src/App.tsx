@@ -584,7 +584,7 @@ function App() {
         try { await deleteDoc(doc(db, 'products', product.id)); notify('Producto eliminado.'); }
         catch (error) { setGlobalError(explain(error)); }
       }} notify={notify}/>}
-      {tab === 'order' && <OrderPage products={products} notify={notify}/> }
+      {tab === 'order' && <OrderPage products={products} user={user} notify={notify}/> }
       {tab === 'events' && <section>
         <PageHeading eyebrow="CELEBRACIONES" title="Eventos" description="Registra consumos especiales y descuenta existencias de forma atómica." action={<button className="button button-primary" onClick={() => setEventDialog(true)}><Plus size={18}/>Nuevo evento</button>}/>
         {events.length ? <div className="event-list">{events.map((event) => <article className="event-card" key={event.id}>
@@ -684,16 +684,40 @@ function ProductEditor({ product, initialCode, onClose, onSave }: {
   </Modal>;
 }
 
-function OrderPage({ products, notify }: { products: Product[]; notify: (message: string) => void }) {
+function OrderPage({ products, user, notify }: { products: Product[]; user: User; notify: (message: string) => void }) {
   const needed = products.filter((p) => p.stock < p.minStock);
   const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [saving, setSaving] = useState(false);
   const amount = (product: Product) => quantities[product.id] ?? Math.max(product.recommended, product.minStock - product.stock);
   const text = needed.map((p) => `• ${p.name}: ${amount(p)} ${p.unit} (disponible ${p.stock}, mínimo ${p.minStock})`).join('\n');
+  const saveOrder = async () => {
+    if (!needed.length) return;
+    setSaving(true);
+    try {
+      const orderRef = doc(collection(db, 'orders'));
+      await setDoc(orderRef, {
+        status: 'draft',
+        createdBy: user.uid,
+        createdByEmail: user.email ?? '',
+        createdAt: serverTimestamp(),
+        items: needed.map((p) => ({
+          productId: p.id, name: p.name, category: p.category, unit: p.unit,
+          stock: p.stock, minStock: p.minStock, deficit: p.minStock - p.stock,
+          quantity: amount(p), price: Number(p.price ?? 0),
+        })),
+        totalItems: needed.length,
+        totalUnits: needed.reduce((sum, p) => sum + amount(p), 0),
+      });
+      notify('Pedido guardado en CONTROL BAR. Ya puedes consultarlo desde este dispositivo y los demás usuarios autorizados.');
+    } catch (error) {
+      notify(`No se pudo guardar el pedido: ${explain(error)}`);
+    } finally { setSaving(false); }
+  };
   const exportCsv = () => {
-    const rows = [['Producto', 'Disponible', 'Mínimo', 'Déficit', 'Cantidad a pedir', 'Unidad', 'Actualizado'], ...needed.map((p) => [p.name, p.stock, p.minStock, p.minStock - p.stock, amount(p), p.unit, stamp(p.updatedAt)])];
+    const rows = [['Producto', 'Disponible', 'Mínimo', 'Déficit', 'Cantidad a pedir', 'Unidad', 'Precio unidad', 'Actualizado'], ...needed.map((p) => [p.name, p.stock, p.minStock, p.minStock - p.stock, amount(p), p.unit, Number(p.price ?? 0).toFixed(2), stamp(p.updatedAt)])];
     downloadFile('pedido-proveedor.csv', rows.map((row) => row.map(csvCell).join(',')).join('\n'), 'text/csv;charset=utf-8');
   };
-  return <section><PageHeading eyebrow="REPOSICIÓN" title="Pedido al proveedor" description="Productos por debajo del stock mínimo y cantidades recomendadas." action={needed.length > 0 && <><button className="button button-outline" onClick={() => { void navigator.clipboard.writeText(text).then(() => notify('Pedido copiado.')).catch(() => notify('No se pudo copiar.')); }}><Copy size={17}/>Copiar pedido</button><button className="button button-outline" onClick={exportCsv}><FileDown size={17}/>CSV</button><button className="button button-primary" onClick={() => window.print()}>Imprimir</button></>}/>{needed.length ? <div className="table-wrap"><table><thead><tr><th>Producto</th><th>Disponible</th><th>Mínimo</th><th>Déficit</th><th>Cantidad a pedir</th><th>Actualizado</th></tr></thead><tbody>{needed.map((p) => <tr key={p.id}><td><b>{p.name}</b><small>{p.category}</small></td><td><span className="low-number">{p.stock} {p.unit}</span></td><td>{p.minStock}</td><td>{p.minStock - p.stock}</td><td><div className="quantity-input"><input aria-label={`Cantidad a pedir de ${p.name}`} type="number" min="0" value={amount(p)} onChange={(e) => setQuantities((old) => ({ ...old, [p.id]: Math.max(0, Number(e.target.value)) }))}/><span>{p.unit}</span></div></td><td>{stamp(p.updatedAt)}</td></tr>)}</tbody></table></div> : <Empty icon={<ShoppingCart/>} title="No hay reposición pendiente" text="Todos los productos están en su mínimo o por encima."/>}</section>;
+  return <section><PageHeading eyebrow="REPOSICIÓN" title="Pedido al proveedor" description="Productos por debajo del stock mínimo. Puedes ajustar cantidades, guardar el pedido y exportarlo." action={needed.length > 0 && <><button className="button button-outline" onClick={() => { void navigator.clipboard.writeText(text).then(() => notify('Pedido copiado.')).catch(() => notify('No se pudo copiar.')); }}><Copy size={17}/>Copiar pedido</button><button className="button button-outline" onClick={exportCsv}><FileDown size={17}/>CSV</button><button className="button button-outline" disabled={saving} onClick={() => void saveOrder()}><ShoppingCart size={17}/>{saving?'Guardando…':'Guardar pedido'}</button><button className="button button-primary" onClick={() => window.print()}>Imprimir</button></>}/>{needed.length ? <div className="table-wrap"><table><thead><tr><th>Producto</th><th>Disponible</th><th>Mínimo</th><th>Déficit</th><th>Cantidad a pedir</th><th>Actualizado</th></tr></thead><tbody>{needed.map((p) => <tr key={p.id}><td><b>{p.name}</b><small>{p.category}</small></td><td><span className="low-number">{p.stock} {p.unit}</span></td><td>{p.minStock}</td><td>{p.minStock - p.stock}</td><td><div className="quantity-input"><input aria-label={`Cantidad a pedir de ${p.name}`} type="number" min="0" value={amount(p)} onChange={(e) => setQuantities((old) => ({ ...old, [p.id]: Math.max(0, Number(e.target.value)) }))}/><span>{p.unit}</span></div></td><td>{stamp(p.updatedAt)}</td></tr>)}</tbody></table><p className="muted small">El pedido guardado conserva una copia de las cantidades y precios del momento de creación.</p></div> : <Empty icon={<ShoppingCart/>} title="No hay reposición pendiente" text="Todos los productos están en su mínimo o por encima. Ajusta el stock mínimo desde el catálogo para activar la reposición automática."/>}</section>;
 }
 
 function EventEditor({ products, onClose, onSave }: {
