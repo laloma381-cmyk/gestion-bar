@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Plus, Search, Minus, Pencil, Trash2, Package, X } from 'lucide-react';
+import { Plus, Search, Minus, Pencil, Trash2, Package, X, Barcode } from 'lucide-react';
 
 type Unit = 'ml' | 'cl' | 'dl' | 'L' | 'mg' | 'g' | 'kg' | 'ud';
 export type CatalogProduct = {
@@ -18,6 +18,9 @@ type Props = {
   onStockChange: (product: CatalogProduct, change: number, exact?: number) => Promise<void>;
   onDelete: (product: CatalogProduct) => Promise<void>;
   notify: (message: string) => void;
+  onStartScan: () => void;
+  scannedBarcode: string;
+  onBarcodeHandled: () => void;
 };
 const categories = ['Refrescos','Aguas','Cervezas','Vinos y Licores','Zumos y Néctares','Lácteos y Vegetales','Café e Infusiones','Aceites y Vinagres','Conservas y Despensa','Limpieza'];
 const units: Unit[] = ['cl','dl','L','ml','mg','g','kg','ud'];
@@ -25,13 +28,42 @@ const unitNames: Record<Unit,string> = {cl:'centilitros (cl)',dl:'decilitros (dl
 const volumeLabel = (amount: number, unit: Unit) => `${new Intl.NumberFormat('es-ES',{maximumFractionDigits:3}).format(amount)} ${unit}`;
 const mlValue = (amount: number, unit: Unit) => unit==='ml'?amount:unit==='cl'?amount*10:unit==='dl'?amount*100:unit==='L'?amount*1000:0;
 const empty = (): CatalogDraft => ({name:'',barcode:'',category:'Refrescos',unit:'unidad',stock:0,minStock:0,recommended:0,location:'Almacén',notes:'',brand:'',volumeAmount:33,volumeUnit:'cl',formatLabel:'33 cl',normalizedMl:330,price:0,sku:'',packageType:'caja',unitsPerPackage:24});
-export default function CatalogPage({products,isResponsable,onSave,onStockChange,onDelete,notify}:Props) {
+export default function CatalogPage({products,isResponsable,onSave,onStockChange,onDelete,notify,onStartScan,scannedBarcode,onBarcodeHandled}:Props) {
  const [search,setSearch]=useState(''); const [category,setCategory]=useState('ALL');
  const [editing,setEditing]=useState<CatalogProduct|null|false>(false);
- const [draft,setDraft]=useState<CatalogDraft>(empty()); const [busy,setBusy]=useState(false); const [error,setError]=useState('');
+ const [draft,setDraft]=useState<CatalogDraft>(empty()); const [busy,setBusy]=useState(false); const [error,setError]=useState(''); const [lookupMessage,setLookupMessage]=useState('');
  const filtered=useMemo(()=>products.filter(p=>(category==='ALL'||p.category===category)&&`${p.name} ${p.brand??''} ${p.sku??''} ${p.category} ${p.formatLabel??''}`.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>a.name.localeCompare(b.name,'es')),[products,category,search]);
  const categoriesShown=useMemo(()=>Array.from(new Set([...categories,...products.map(p=>p.category).filter(Boolean)])).sort((a,b)=>a.localeCompare(b,'es')),[products]);
- const open=(product:CatalogProduct|null)=>{setEditing(product);setDraft(product?{...empty(),...product}:empty());setError('');};
+ const open=(product:CatalogProduct|null)=>{setEditing(product);setDraft(product?{...empty(),...product}:empty());setError('');setLookupMessage('');};
+ useEffect(()=>{
+  if(!scannedBarcode) return;
+  const code=scannedBarcode.trim();
+  const existing=products.find(p=>(p.barcode||'').trim()===code);
+  if(existing){setCategory('ALL');setSearch(existing.name);setEditing(existing);setDraft({...empty(),...existing});setLookupMessage('Código reconocido: ficha encontrada en tu catálogo.');notify(`Encontrado: ${existing.name}.`);onBarcodeHandled();return;}
+  setEditing(null);setDraft({...empty(),barcode:code});setError('');setLookupMessage('Código leído. Buscando información del producto…');
+  const lookup=async()=>{
+   try{
+    const response=await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json`);
+    if(!response.ok) throw new Error('No se pudo consultar la base de productos.');
+    const data=await response.json() as {status?:number;product?:{product_name_es?:string;product_name?:string;brands?:string;categories?:string;quantity?:string;categories_tags?:string[]}};
+    const p=data.product;
+    if(data.status===1&&p){
+     const name=(p.product_name_es||p.product_name||'').trim();
+     const brand=(p.brands||'').split(',')[0].trim();
+     const qty=(p.quantity||'').match(/(\d+(?:[.,]\d+)?)\s*(ml|cl|dl|l|g|kg)\b/i);
+     const amount=qty?Number(qty[1].replace(',','.')):33;
+     const rawUnit=qty?qty[2].toLowerCase():'cl';
+     const volumeUnit=(rawUnit==='l'?'L':rawUnit) as Unit;
+     const categoryText=`${p.categories||''} ${(p.categories_tags||[]).join(' ')}`.toLowerCase();
+     const categoryName=categoryText.includes('water')||categoryText.includes('agua')?'Aguas':categoryText.includes('beer')||categoryText.includes('cerveza')?'Cervezas':categoryText.includes('juice')||categoryText.includes('zumo')?'Zumos y Néctares':categoryText.includes('milk')||categoryText.includes('leche')?'Lácteos y Vegetales':'Refrescos';
+     setDraft(old=>({...old,name:name||old.name,brand:brand||old.brand,category:categoryName,volumeAmount:amount,volumeUnit,formatLabel:qty?`${amount} ${volumeUnit}`:old.formatLabel,normalizedMl:mlValue(amount,volumeUnit)}));
+     setLookupMessage(name?`Producto localizado en Open Food Facts: ${name}. Comprueba los datos y guarda.`:'Código localizado. Completa el nombre y revisa el formato.');
+    } else setLookupMessage('El código no aparece en la base externa. Puedes registrar el producto manualmente; el código ya está rellenado.');
+   }catch{setLookupMessage('No se pudo consultar la base externa. Puedes registrar el producto manualmente; el código ya está rellenado.');}
+   finally{onBarcodeHandled();}
+  };
+  void lookup();
+ },[scannedBarcode]);
  const set=(key:keyof CatalogDraft,value:string|number)=>setDraft(old=>({...old,[key]:value}));
  const submit=async(e:FormEvent)=>{e.preventDefault();setError('');
   if(!draft.name.trim()||!draft.category.trim()||!Number.isFinite(draft.stock)||draft.stock<0||draft.minStock<0||draft.recommended<0||Number(draft.price)<0){setError('Revisa nombre, categoría, stock y precio.');return;}
@@ -41,7 +73,7 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
   setBusy(true);try{await onSave(payload,editing||null);setEditing(false);notify(editing?'Ficha actualizada.':'Producto añadido al almacén y catálogo.');}catch(reason){setError(reason instanceof Error?reason.message:'No se pudo guardar el producto.');}finally{setBusy(false);}
  };
  return <section>
-  <div className="page-heading"><div><p className="eyebrow">CATÁLOGO INTEGRADO · CONTROL BAR</p><h1>Catálogo de productos</h1><p className="muted">Una sola ficha por producto: catálogo, almacén, stock y reposición comparten los mismos datos.</p></div>{isResponsable&&<button className="button button-primary" onClick={()=>open(null)}><Plus size={18}/>Nuevo producto</button>}</div>
+  <div className="page-heading"><div><p className="eyebrow">CATÁLOGO INTEGRADO · CONTROL BAR</p><h1>Catálogo de productos</h1><p className="muted">Una sola ficha por producto: catálogo, almacén, stock y reposición comparten los mismos datos.</p></div><div className="catalog-heading-actions"><button className="button button-outline" onClick={onStartScan}><Barcode size={18}/>Escanear código</button>{isResponsable&&<button className="button button-primary" onClick={()=>open(null)}><Plus size={18}/>Nuevo producto</button>}</div></div>
   <div className="stats-grid">
    <article className="stat-card"><span className="stat-value">{products.length}</span><span className="stat-label">Productos</span></article>
    <article className="stat-card"><span className="stat-value">{new Set(products.map(p=>p.category)).size}</span><span className="stat-label">Categorías</span></article>
@@ -54,7 +86,7 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
     <div className="catalog-controls"><span className={p.stock<p.minStock?'tag tag-amber':'tag tag-green'}>{p.stock<p.minStock?'Bajo mínimo':'Disponible'} · {p.stock}</span><span className="muted">Mínimo: {p.minStock}</span><div className="catalog-stepper"><button className="stock-button" disabled={p.stock<=0} onClick={()=>void onStockChange(p,-1)} aria-label="Restar stock"><Minus size={16}/></button><button className="stock-button stock-plus" onClick={()=>void onStockChange(p,1)} aria-label="Sumar stock"><Plus size={16}/></button></div>{isResponsable&&<><button className="button button-small button-outline" onClick={()=>open(p)}><Pencil size={14}/>Editar</button><button className="icon-button danger" onClick={()=>void onDelete(p)} aria-label="Eliminar producto"><Trash2 size={16}/></button></>}</div>
    </article>)}</div>}
   {editing!==false&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setEditing(false);}}><section className="modal modal-wide" role="dialog" aria-modal="true" aria-label="Ficha de producto"><header className="modal-head"><h2>{editing?'Editar producto':'Nuevo producto'}</h2><button className="icon-button" onClick={()=>setEditing(false)} aria-label="Cerrar"><X/></button></header>
-   <form className="form-grid" onSubmit={submit}>{error&&<div className="notice notice-error form-full">{error}</div>}
+   <form className="form-grid" onSubmit={submit}>{lookupMessage&&<div className="notice notice-info form-full">{lookupMessage}</div>}{error&&<div className="notice notice-error form-full">{error}</div>}
     <label className="field">Nombre<input required maxLength={100} value={draft.name} onChange={e=>set('name',e.target.value)}/></label>
     <label className="field">Marca<input value={draft.brand??''} onChange={e=>set('brand',e.target.value)} placeholder="Marca"/></label>
     <label className="field">Categoría<select value={draft.category} onChange={e=>set('category',e.target.value)}>{categoriesShown.map(c=><option key={c}>{c}</option>)}</select></label>
