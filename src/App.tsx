@@ -42,6 +42,7 @@ import {
   X,
 } from 'lucide-react';
 import { auth, db, firebaseConfig } from './firebase';
+import CatalogPage from './CatalogPage';
 
 const OWNER_EMAIL = 'juanangelgarciajimenez4@gmail.com';
 const units = ['caja', 'botella', 'barril', 'unidad', 'paquete', 'lata'] as const;
@@ -51,6 +52,8 @@ type Role = 'responsable' | 'camarero';
 type Product = {
   id: string; name: string; barcode: string; photo?: string; category: string; unit: string;
   stock: number; minStock: number; recommended: number; location: string; notes?: string;
+  brand?: string; volumeAmount?: number; volumeUnit?: 'ml' | 'cl' | 'L' | 'g' | 'kg' | 'ud';
+  formatLabel?: string; normalizedMl?: number; price?: number; sku?: string;
   updatedAt?: { toDate?: () => Date }; updatedBy?: string;
 };
 type Staff = { uid: string; email: string; name: string; role: Role; active: boolean };
@@ -516,7 +519,8 @@ function App() {
   };
   const nav = [
     { id: 'inventory', label: 'Almacén', icon: Package },
-    { id: 'order', label: 'Pedidos', icon: ShoppingCart },
+    { id: 'catalog', label: 'Catálogo', icon: Beer },
+    { id: 'order', label: 'Pedidos', icon: ShoppingCart }
     { id: 'events', label: 'Eventos', icon: Beer },
     { id: 'tasks', label: 'Tareas', icon: ClipboardList },
     { id: 'activity', label: 'Panel', icon: isResponsable ? LayoutDashboard : Activity },
@@ -566,7 +570,21 @@ function App() {
               }
             }}/>)}</div>}
       </section>}
-      {tab === 'order' && <OrderPage products={products} notify={notify}/>}
+      {tab === 'catalog' && <CatalogPage products={products} isResponsable={isResponsable} onSave={async (draft, original) => {
+        await saveProduct({
+          name: draft.name, barcode: draft.barcode, photo: original?.photo ?? '', category: draft.category,
+          unit: original?.unit ?? 'unidad', stock: draft.stock, minStock: draft.minStock,
+          recommended: draft.recommended, location: original?.location ?? 'Almacén', notes: draft.notes,
+          brand: draft.brand, volumeAmount: draft.volumeAmount, volumeUnit: draft.volumeUnit,
+          formatLabel: draft.formatLabel, normalizedMl: draft.normalizedMl, price: draft.price, sku: draft.sku,
+        }, original);
+      }} onStockChange={changeStock} onDelete={async (product) => {
+        if (!isResponsable) return;
+        if (!window.confirm(`¿Eliminar ${product.name}? Se conservará su historial.`)) return;
+        try { await deleteDoc(doc(db, 'products', product.id)); notify('Producto eliminado.'); }
+        catch (error) { setGlobalError(explain(error)); }
+      }} notify={notify}/>}
+      {tab === 'order' && <OrderPage products={products} notify={notify}/> }
       {tab === 'events' && <section>
         <PageHeading eyebrow="CELEBRACIONES" title="Eventos" description="Registra consumos especiales y descuenta existencias de forma atómica." action={<button className="button button-primary" onClick={() => setEventDialog(true)}><Plus size={18}/>Nuevo evento</button>}/>
         {events.length ? <div className="event-list">{events.map((event) => <article className="event-card" key={event.id}>
