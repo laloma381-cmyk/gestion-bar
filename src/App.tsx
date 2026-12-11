@@ -602,7 +602,7 @@ function App() {
         try { await deleteDoc(doc(db, 'products', product.id)); notify('Producto eliminado.'); }
         catch (error) { setGlobalError(explain(error)); }
       }} notify={notify}/>}
-      {tab === 'order' && <OrderPage products={products} user={user} notify={notify} isResponsable={isResponsable}/> }
+      {tab === 'order' && <OrderPage products={products} user={user} notify={notify} isResponsable={isResponsable} staff={directory}/> }
       {tab === 'events' && <section>
         <PageHeading eyebrow="CELEBRACIONES" title="Eventos" description="Registra consumos especiales y descuenta existencias de forma atómica." action={<button className="button button-primary" onClick={() => setEventDialog(true)}><Plus size={18}/>Nuevo evento</button>}/>
         {events.length ? <div className="event-list">{events.map((event) => <article className="event-card" key={event.id}>
@@ -718,7 +718,7 @@ function ProductEditor({ product, initialCode, onClose, onSave }: {
   </Modal>;
 }
 
-function OrderPage({ products, user, notify, isResponsable }: { products: Product[]; user: User; notify: (message: string) => void; isResponsable: boolean }) {
+function OrderPage({ products, user, notify, isResponsable, staff }: { products: Product[]; user: User; notify: (message: string) => void; isResponsable: boolean; staff: Staff[] }) {
   type OrderMode = 'units' | 'boxes';
   type DraftLine = { quantity: number; mode: OrderMode; unitsPerBox: number };
   type OrderLine = { productId: string; name: string; category: string; unit: string; quantity: number; mode?: OrderMode; unitsPerBox?: number; packageType?: string; totalUnits?: number; stock: number; price: number };
@@ -776,7 +776,7 @@ function OrderPage({ products, user, notify, isResponsable }: { products: Produc
     </div>
     <div className="audit-heading"><div><h2>Historial de pedidos</h2><p className="muted">Consulta los pedidos guardados en este dispositivo o sincronizados.</p></div><div className="filter-tabs"><button className={filter==='all'?'filter-tab selected':'filter-tab'} onClick={()=>setFilter('all')}>Todos</button><button className={filter==='mine'?'filter-tab selected':'filter-tab'} onClick={()=>setFilter('mine')}>Los míos</button></div></div>
     {visibleOrders.length===0?<Empty icon={<ShoppingCart/>} title="Todavía no hay pedidos guardados" text="Crea el primer pedido arriba; aparecerá aquí cuando se guarde."/>:
-      <div className="saved-order-list">{visibleOrders.map(order=><article className="saved-order-card" key={order.id}><div className="saved-order-head"><div><b>Pedido · {stamp(order.createdAt)}</b><small>{order.createdByEmail||'Usuario'} · {order.totalItems??order.items?.length??0} productos · {order.totalUnits??0} botellas/unidades</small></div><span className={order.status==='received'?'tag tag-green':order.status==='approved'?'tag tag-blue':'tag tag-amber'}>{statusLabel(order.status)}</span></div><div className="saved-order-items">{(order.items??[]).map((item,i)=><span key={item.productId||i}>{item.name}: <b>{item.mode==='boxes'?item.quantity+' '+(item.packageType||'cajas')+' ('+(item.unitsPerBox??'?')+' por '+(item.packageType||'caja')+' = '+(item.totalUnits??item.quantity*(item.unitsPerBox??1))+' unidades)':item.quantity+' unidades'} · {item.unit}</b></span>)}</div>{isResponsable&&order.status!=='received'&&<div className="inline-actions">{order.status==='pending'&&<button className="button button-small button-outline" onClick={()=>void changeStatus(order,'approved')}>Aprobar pedido</button>}<button className="button button-small button-primary" onClick={()=>void changeStatus(order,'received')}>Marcar recibido</button></div>}</article>)}</div>}
+      <div className="saved-order-list">{visibleOrders.map(order=><article className="saved-order-card" key={order.id}><div className="saved-order-head"><div><b>Pedido · {stamp(order.createdAt)}</b><small>{staff.find(member=>member.uid===order.createdBy)?.name||order.createdByEmail||'Usuario'} · {order.totalItems??order.items?.length??0} productos · {order.totalUnits??0} botellas/unidades</small></div><span className={order.status==='received'?'tag tag-green':order.status==='approved'?'tag tag-blue':'tag tag-amber'}>{statusLabel(order.status)}</span></div><div className="saved-order-items">{(order.items??[]).map((item,i)=><span key={item.productId||i}>{item.name}: <b>{item.mode==='boxes'?item.quantity+' '+(item.packageType||'cajas')+' ('+(item.unitsPerBox??'?')+' por '+(item.packageType||'caja')+' = '+(item.totalUnits??item.quantity*(item.unitsPerBox??1))+' unidades)':item.quantity+' unidades'} · {item.unit}</b></span>)}</div>{isResponsable&&order.status!=='received'&&<div className="inline-actions">{order.status==='pending'&&<button className="button button-small button-outline" onClick={()=>void changeStatus(order,'approved')}>Aprobar pedido</button>}<button className="button button-small button-primary" onClick={()=>void changeStatus(order,'received')}>Marcar recibido</button></div>}</article>)}</div>}
   </section>;
 }
 
