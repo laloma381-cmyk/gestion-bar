@@ -6,6 +6,8 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
+  sendPasswordResetEmail,
+  sendEmailVerification,
   signOut,
   updateProfile,
   type User,
@@ -82,7 +84,11 @@ function explain(error: unknown) {
     'auth/operation-not-allowed': 'Este método de acceso no está activado en Firebase Authentication. Activa Google o Correo electrónico/contraseña.',
     'auth/unauthorized-domain': 'Este dominio no está autorizado en Firebase Authentication. Añade laloma381-cmyk.github.io en Dominios autorizados.',
     'auth/email-already-in-use': 'Ese correo ya tiene una cuenta. Inicia sesión en lugar de crear otra.',
-    'auth/invalid-credential': 'El correo o la contraseña no son correctos.',
+    'auth/invalid-credential': 'El correo o la contraseña no son correctos. Si no recuerdas la contraseña, pulsa «He olvidado mi contraseña».',
+    'auth/user-not-found': 'No existe una cuenta con ese correo. Comprueba la dirección o crea una cuenta.',
+    'auth/wrong-password': 'La contraseña no es correcta. Pulsa «He olvidado mi contraseña» para restablecerla.',
+    'auth/too-many-requests': 'Firebase ha bloqueado temporalmente los intentos. Espera unos minutos y vuelve a intentarlo.',
+    'auth/network-request-failed': 'No hay conexión con Firebase. Comprueba Internet e inténtalo de nuevo.',
     'auth/weak-password': 'La contraseña debe tener al menos 6 caracteres.',
     'permission-denied': 'Firebase ha rechazado la operación por permisos de Firestore. Comprueba que has publicado las reglas actualizadas.',
   };
@@ -172,6 +178,25 @@ function Login() {
   const [name, setName] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const resetPassword = async () => {
+    if (!email.trim()) { setMessage('Escribe primero tu correo electrónico y vuelve a pulsar «He olvidado mi contraseña».'); return; }
+    setBusy(true); setMessage('');
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+      setMessage('Te hemos enviado un enlace para crear una contraseña nueva. Revisa también la carpeta de spam.');
+    } catch (error) { setMessage(explain(error)); }
+    finally { setBusy(false); }
+  };
+  const resendVerification = async () => {
+    if (!email.trim() || !password) { setMessage('Escribe tu correo y contraseña para reenviar la verificación.'); return; }
+    setBusy(true); setMessage('');
+    try {
+      const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+      if (credential.user.emailVerified) { setMessage('Tu correo ya está verificado. Ya puedes entrar.'); await signOut(auth); }
+      else { await sendEmailVerification(credential.user); await signOut(auth); setMessage('Hemos reenviado el correo de verificación. Revisa entrada y spam antes de iniciar sesión.'); }
+    } catch (error) { setMessage(explain(error)); }
+    finally { setBusy(false); }
+  };
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setBusy(true); setMessage('');
     try {
@@ -229,6 +254,10 @@ function Login() {
         <Field label="Contraseña"><input required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === 'register' ? 'new-password' : 'current-password'}/></Field>
         <button className="button button-primary full" disabled={busy}>{busy ? 'Un momento…' : mode === 'register' ? 'Crear cuenta operativa' : 'Entrar'}</button>
       </form>
+      {mode === 'login' && <div className="stack auth-help-actions">
+        <button type="button" className="text-button" disabled={busy} onClick={() => void resetPassword()}>He olvidado mi contraseña</button>
+        <button type="button" className="text-button" disabled={busy} onClick={() => void resendVerification()}>Reenviar correo de verificación</button>
+      </div>}
       <div className="divider"><span>o acceso directo</span></div>
       <button className="button button-outline full google-button" disabled={busy} onClick={google}><GoogleMark/>Continuar con Google</button>
       <PWAInstallButton/>
