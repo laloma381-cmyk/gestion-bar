@@ -98,10 +98,7 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
       <label className="field"><span>Tipo de envase de pedido</span><select value={draft.packageType??'caja'} onChange={e=>set('packageType',e.target.value)}>{['caja','paquete','pack','bandeja','fardo','saco'].map(v=><option key={v} value={v}>{v.charAt(0).toUpperCase()+v.slice(1)}</option>)}</select></label>
       <label className="field"><span>Unidades por cada {draft.packageType??'caja'}</span><input type="number" min="0" max="1000" step="1" value={draft.unitsPerPackage||''} placeholder="Ej. 24" onChange={e=>set('unitsPerPackage',Number(e.target.value))}/></label>
     </div><small className="muted">Ejemplos: caja de 12 botellas de 1,5 L o paquete de 24 botellas pequeñas de 33 cl.</small></div>
-    <label className="field">Precio por unidad (€)<input type="number" min="0" step="0.01" value={draft.price||''} placeholder="Introduce el precio" onChange={e=>set('price',Number(e.target.value))}/></label>
     <label className="field">Stock disponible<input required type="number" min="0" max="1000000" value={draft.stock||''} placeholder="Escribe el stock" onChange={e=>set('stock',Number(e.target.value))}/></label>
-    <label className="field">Stock mínimo<input required type="number" min="0" max="1000000" value={draft.minStock||''} placeholder="Escribe el mínimo" onChange={e=>set('minStock',Number(e.target.value))}/></label>
-    <label className="field">Cantidad recomendada<input required type="number" min="0" max="1000000" value={draft.recommended||''} placeholder="Escribe la cantidad" onChange={e=>set('recommended',Number(e.target.value))}/></label>
     <label className="field">SKU / referencia<input value={draft.sku??''} onChange={e=>set('sku',e.target.value)}/></label>
     <label className="field">Código de barras<input value={draft.barcode} onChange={e=>set('barcode',e.target.value)}/></label>
     <label className="field">Observaciones<textarea rows={2} value={draft.notes??''} onChange={e=>set('notes',e.target.value)}/></label>
