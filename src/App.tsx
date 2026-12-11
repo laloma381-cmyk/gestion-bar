@@ -520,7 +520,7 @@ function App() {
   const nav = [
     { id: 'inventory', label: 'Almacén', icon: Package },
     { id: 'catalog', label: 'Catálogo', icon: Beer },
-    { id: 'order', label: 'Pedidos', icon: ShoppingCart }
+    { id: 'order', label: 'Pedidos', icon: ShoppingCart },
     { id: 'events', label: 'Eventos', icon: Beer },
     { id: 'tasks', label: 'Tareas', icon: ClipboardList },
     { id: 'activity', label: 'Panel', icon: isResponsable ? LayoutDashboard : Activity },
