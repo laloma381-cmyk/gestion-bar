@@ -6,6 +6,7 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
+  deleteUser,
   sendPasswordResetEmail,
   sendEmailVerification,
   signOut,
@@ -499,6 +500,20 @@ function App() {
   };
 
   const doSignOut = async () => { await signOut(auth); setTab('inventory'); };
+  const deleteMyAccount = async () => {
+    const current = auth.currentUser;
+    if (!current) return;
+    const accepted = window.confirm('¿Eliminar definitivamente tu cuenta de acceso? Después podrás registrarte de nuevo con el mismo correo. Esta acción no se puede deshacer. Los datos generales del bar (productos, eventos y tareas) no se borrarán.');
+    if (!accepted) return;
+    try {
+      await deleteUser(current);
+      setGlobalError('La cuenta de acceso se ha eliminado. Ya puedes crear una cuenta nueva con ese correo.');
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code ?? '') : '';
+      if (code === 'auth/requires-recent-login') setGlobalError('Por seguridad, cierra sesión, vuelve a entrar y elimina la cuenta inmediatamente. Si usas correo, restablece primero la contraseña si no la recuerdas.');
+      else setGlobalError(explain(error));
+    }
+  };
   const nav = [
     { id: 'inventory', label: 'Almacén', icon: Package },
     { id: 'order', label: 'Pedidos', icon: ShoppingCart },
@@ -517,6 +532,7 @@ function App() {
         <span className={`connection-chip ${online ? 'is-online' : 'is-offline'}`}>{online ? <Wifi size={14}/> : <WifiOff size={14}/>}<span>{online ? 'Conectado' : 'Sin conexión'}</span></span>
         <span className="user-chip"><span className="avatar">{(activeStaff?.name || activeStaff?.email || 'C').charAt(0).toUpperCase()}</span><span className="user-chip-name">{activeStaff?.name || activeStaff?.email}</span></span>
         <PWAInstallButton compact/>
+        <button className="icon-button danger" onClick={() => void deleteMyAccount()} aria-label="Eliminar mi cuenta" title="Eliminar mi cuenta"><Trash2 size={18}/></button>
         <button className="icon-button" onClick={() => void doSignOut()} aria-label="Cerrar sesión"><LogOut size={19}/></button>
       </div>
     </header>
