@@ -1,0 +1,88 @@
+name: Extraer catálogo ZIP
+on:
+  push:
+    branches: [main]
+    paths:
+      - "untitled-10-dic-2026-8-51-58-p-m.zip"
+      - ".github/workflows/extraer-catalogo.yml"
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Extraer ZIP de forma segura
+        shell: bash
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          import stat
+          archive = Path("untitled-10-dic-2026-8-51-58-p-m.zip")
+          target = Path("catalogo-surtido").resolve()
+          if not archive.is_file():
+              raise SystemExit("No se encuentra el ZIP esperado en la raíz del repositorio.")
+          target.mkdir(parents=True, exist_ok=True)
+          skipped = []
+          extracted = []
+          total = 0
+          with ZipFile(archive) as z:
+              for info in z.infolist():
+                  name = info.filename.replace("\\", "/")
+                  parts = Path(name).parts
+                  mode = info.external_attr >> 16
+                  if not name or name.endswith("/") or "__MACOSX" in parts or ".git" in parts or "node_modules" in parts or "dist" in parts:
+                      continue
+                  if any(p.startswith(".env") or p in {".DS_Store"} for p in parts):
+                      skipped.append(name)
+                      continue
+                  if stat.S_ISLNK(mode):
+                      skipped.append(name)
+                      continue
+                  destination = (target / name).resolve()
+                  if target not in destination.parents:
+                      raise SystemExit(f"Ruta no permitida dentro del ZIP: {name}")
+                  total += info.file_size
+                  if total > 500 * 1024 * 1024:
+                      raise SystemExit("El ZIP supera el límite seguro de 500 MB descomprimidos.")
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  with z.open(info) as src, destination.open("wb") as dst:
+                      while True:
+                          chunk = src.read(1024 * 1024)
+                          if not chunk:
+                              break
+                          dst.write(chunk)
+                  extracted.append(name)
+          if not extracted:
+              raise SystemExit("El ZIP no contiene archivos extraíbles.")
+          report = [
+              "# Catálogo extraído automáticamente",
+              "",
+              f"Archivos extraídos: {len(extracted)}",
+              f"Datos descomprimidos: {total} bytes",
+              "",
+              "## Archivos",
+              *[f"- `{p}`" for p in extracted],
+          ]
+          if skipped:
+              report += ["", "## Archivos omitidos por seguridad", *[f"- `{p}`" for p in skipped]]
+          (target / "EXTRACCION.md").write_text("\n".join(report) + "\n", encoding="utf-8")
+          print(f"EXTRACCIÓN CORRECTA: {len(extracted)} archivos; {total} bytes.")
+          PY
+      - name: Guardar archivos extraídos en GitHub
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add catalogo-surtido/
+          if git diff --cached --quiet; then
+            echo "No hay cambios nuevos que guardar."
+          else
+            git commit -m "Extraer módulo de catálogo desde ZIP"
+            git push
+          fi
