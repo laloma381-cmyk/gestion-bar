@@ -259,14 +259,14 @@ function Login() {
         <Field label="Contraseña"><input required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password"/></Field>
         <button className="button button-primary full" disabled={busy}>{busy ? 'Un momento…' : 'Entrar'}</button>
       </form>
-      {mode === 'login' && <div className="stack auth-help-actions">
+      <div className="stack auth-help-actions">
         <button type="button" className="text-button" disabled={busy} onClick={() => void resetPassword()}>He olvidado mi contraseña</button>
         <button type="button" className="text-button" disabled={busy} onClick={() => void resendVerification()}>Reenviar correo de verificación</button>
-      </div>}
+      </div>
       <div className="divider"><span>o acceso directo</span></div>
       <button className="button button-outline full google-button" disabled={busy} onClick={google}><GoogleMark/>Continuar con Google</button>
       <PWAInstallButton/>
-      <p className="tiny muted">Al registrarte recibirás un correo para verificar tu dirección.</p>
+      <p className="tiny muted">El gestor total crea y activa las cuentas de los empleados.</p>
     </div>
   </main>;
 }
