@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
 import { Plus, Search, Minus, Pencil, Trash2, Package, X } from 'lucide-react';
 
 type Unit = 'ml' | 'cl' | 'L' | 'g' | 'kg' | 'ud';
@@ -30,7 +31,7 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
  const categoriesShown=useMemo(()=>Array.from(new Set([...categories,...products.map(p=>p.category).filter(Boolean)])).sort((a,b)=>a.localeCompare(b,'es')),[products]);
  const open=(product:CatalogProduct|null)=>{setEditing(product);setDraft(product?{...empty(),...product}:empty());setError('');};
  const set=(key:keyof CatalogDraft,value:string|number)=>setDraft(old=>({...old,[key]:value}));
- const submit=async(e:React.FormEvent)=>{e.preventDefault();setError('');
+ const submit=async(e:FormEvent)=>{e.preventDefault();setError('');
   if(!draft.name.trim()||!draft.category.trim()||!Number.isFinite(draft.stock)||draft.stock<0||draft.minStock<0||draft.recommended<0||Number(draft.price)<0){setError('Revisa nombre, categoría, stock y precio.');return;}
   const amount=Number(draft.volumeAmount)||0; const unit=(draft.volumeUnit||'ud') as Unit;
   const normalized=mlValue(amount,unit);
