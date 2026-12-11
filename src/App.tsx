@@ -686,13 +686,13 @@ function ProductEditor({ product, initialCode, onClose, onSave }: {
 
 function OrderPage({ products, user, notify, isResponsable }: { products: Product[]; user: User; notify: (message: string) => void; isResponsable: boolean }) {
   type OrderLine = { productId: string; name: string; category: string; unit: string; quantity: number; stock: number; price: number };
-  type SavedOrder = { id: string; status: string; createdBy: string; createdByEmail?: string; createdAt?: { toDate?: () => Date }; items: OrderLine[]; totalItems?: number; totalUnits?: number };
+  type SavedOrder = { id: string; status: string; createdBy: string; createdByEmail?: string; createdAt?: { toDate?: () => Date } | string; items: OrderLine[]; totalItems?: number; totalUnits?: number };
   const [lines,setLines]=useState<Record<string,number>>({});
-  const [orders,setOrders]=useState<SavedOrder[]>([]);
+  const [orders,setOrders]=useState<SavedOrder[]>(()=>{try{return JSON.parse(localStorage.getItem('control-bar-orders')||'[]') as SavedOrder[];}catch{return [];}});
   const [saving,setSaving]=useState(false);
   const [filter,setFilter]=useState<'all'|'mine'>('all');
   const [error,setError]=useState('');
-  useEffect(()=>onSnapshot(collection(db,'orders'),snap=>setOrders(snap.docs.map(d=>({id:d.id,...d.data()} as SavedOrder)).sort((x,y)=>(y.createdAt?.toDate?.()?.getTime()??0)-(x.createdAt?.toDate?.()?.getTime()??0))),reason=>setError(explain(reason))),[]);
+  useEffect(()=>onSnapshot(collection(db,'orders'),snap=>{const cloud=snap.docs.map(d=>({id:d.id,...d.data()} as SavedOrder));setOrders(current=>{const local=current.filter(o=>o.id.startsWith('local-'));const merged=[...cloud,...local];localStorage.setItem('control-bar-orders',JSON.stringify(local));return merged.sort((x,y)=>new Date(typeof y.createdAt==='string'?y.createdAt:y.createdAt?.toDate?.()?.toISOString()??0).getTime()-new Date(typeof x.createdAt==='string'?x.createdAt:x.createdAt?.toDate?.()?.toISOString()??0).getTime());});},()=>{/* El modo personal local sigue disponible aunque Firestore aún no tenga las reglas nuevas. */}),[]);
   const selected=products.filter(p=>(lines[p.id]??0)>0);
   const totalUnits=selected.reduce((sum,p)=>sum+(lines[p.id]??0),0);
   const setQty=(id:string,value:number)=>setLines(old=>({...old,[id]:Math.max(0,Math.floor(Number.isFinite(value)?value:0))}));
@@ -705,13 +705,13 @@ function OrderPage({ products, user, notify, isResponsable }: { products: Produc
       const items=selected.map(p=>({productId:p.id,name:p.name,category:p.category,unit:p.formatLabel||p.unit,quantity:lines[p.id]??0,stock:p.stock,price:Number(p.price??0)}));
       const ref=doc(collection(db,'orders'));
       await setDoc(ref,{status:'pending',createdBy:user.uid,createdByEmail:user.email??'',createdAt:serverTimestamp(),items,totalItems:items.length,totalUnits});
-      setLines({});notify('Pedido enviado. Ya aparece en el historial para su revisión.');
-    }catch(reason){setError('No se pudo guardar el pedido: '+explain(reason));}
+      setLines({});notify('Pedido enviado y guardado en la nube.');
+    }catch(reason){const localOrder:SavedOrder={id:'local-'+Date.now(),status:'pending',createdBy:user.uid,createdByEmail:user.email??'',createdAt:new Date().toISOString(),items,totalItems:items.length,totalUnits};setOrders(current=>{const next=[localOrder,...current.filter(o=>!o.id.startsWith('local-'))];localStorage.setItem('control-bar-orders',JSON.stringify(next.filter(o=>o.id.startsWith('local-'))));return next;});setLines({});setError('Firebase todavía no permite guardar pedidos compartidos. Este pedido se ha guardado en este teléfono para que puedas trabajar ahora.');notify('Pedido guardado en este dispositivo.');}
     finally{setSaving(false);}
   };
   const changeStatus=async(order:SavedOrder,status:'approved'|'received')=>{
-    try{await setDoc(doc(db,'orders',order.id),{status,reviewedBy:user.uid,reviewedAt:serverTimestamp()},{merge:true});notify(status==='approved'?'Pedido aprobado.':'Pedido marcado como recibido.');}
-    catch(reason){setError(explain(reason));}
+    try{if(!order.id.startsWith('local-'))await setDoc(doc(db,'orders',order.id),{status,reviewedBy:user.uid,reviewedAt:serverTimestamp()},{merge:true});setOrders(current=>{const next=current.map(o=>o.id===order.id?{...o,status}:o);localStorage.setItem('control-bar-orders',JSON.stringify(next.filter(o=>o.id.startsWith('local-'))));return next;});notify(status==='approved'?'Pedido aprobado.':'Pedido marcado como recibido.');}
+    catch(reason){setError('No se pudo actualizar el pedido compartido: '+explain(reason));}
   };
   const visibleOrders=orders.filter(o=>filter==='all'||o.createdBy===user.uid);
   const statusLabel=(s:string)=>s==='pending'?'Pendiente':s==='approved'?'Aprobado':s==='received'?'Recibido':'Borrador';
