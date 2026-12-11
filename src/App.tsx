@@ -70,7 +70,8 @@ type BarEvent = {
 };
 type BarTask = {
   id: string; title: string; priority: 'normal' | 'alta'; assignee: string;
-  completed: boolean; completedAt?: { toDate?: () => Date }; completionNotes?: string;
+  completed: boolean; completedAt?: { toDate?: () => Date }; completedBy?: string; completionNotes?: string;
+  reviewedAt?: { toDate?: () => Date }; reviewedBy?: string;
   createdBy: string; createdAt?: { toDate?: () => Date };
 };
 type ChatMessage = { id: string; threadId: string; senderId: string; senderName: string; senderEmail: string; recipientId: string; body: string; createdAt?: { toDate?: () => Date } };
@@ -853,9 +854,14 @@ function TasksPage({ tasks, staff, user, isResponsable, filter, setFilter, onNew
   const shown = tasks.filter((task) => (isResponsable || task.assignee === user.uid || task.assignee === 'team') && (filter === 'pendientes' ? !task.completed : filter === 'completadas' ? task.completed : (task.assignee === user.uid || task.assignee === 'team') && !task.completed));
   const toggle = async (task: BarTask) => {
     if (task.completed && !isResponsable) return;
+    if (task.completed && isResponsable && !task.reviewedAt) {
+      try { await setDoc(doc(db, 'tasks', task.id), { reviewedAt: serverTimestamp(), reviewedBy: user.uid }, { merge: true }); notify('Trabajo comprobado y revisado.'); }
+      catch (error) { onError(error); }
+      return;
+    }
     const completionNotes = task.completed ? undefined : window.prompt('Observaciones de la tarea (opcional):');
     if (completionNotes === null) return;
-    try { await setDoc(doc(db, 'tasks', task.id), task.completed ? { completed: false, completedAt: null, completedBy: null } : { completed: true, completedAt: serverTimestamp(), completedBy: user.uid, completionNotes: completionNotes?.trim() ?? '' }, { merge: true }); notify(task.completed ? 'Tarea reabierta.' : 'Tarea completada.'); }
+    try { await setDoc(doc(db, 'tasks', task.id), task.completed ? { completed: false, completedAt: null, completedBy: null, reviewedAt: null, reviewedBy: null } : { completed: true, completedAt: serverTimestamp(), completedBy: user.uid, completionNotes: completionNotes?.trim() ?? '' }, { merge: true }); notify(task.completed ? 'Tarea reabierta.' : 'Tarea completada.'); }
     catch (error) { onError(error); }
   };
   const remove = async (task: BarTask) => {
@@ -873,8 +879,8 @@ function TasksPage({ tasks, staff, user, isResponsable, filter, setFilter, onNew
   return <section><PageHeading eyebrow="ORGANIZACIÓN DEL EQUIPO" title="Tareas diarias" description="Reparte el trabajo y marca lo que ya está hecho." action={isResponsable && <><button className="button button-outline" onClick={() => void createCalmDay()}><ClipboardList size={17}/>Día tranquilo</button><button className="button button-primary" onClick={onNew}><Plus size={18}/>Nueva tarea</button></>}/>
     <div className="filter-tabs">{[['pendientes', 'Pendientes'], ['completadas', 'Completadas'], ['mías', 'Mías']].map(([value, label]) => <button key={value} className={filter === value ? 'filter-tab selected' : 'filter-tab'} onClick={() => setFilter(value)}>{label}</button>)}</div>
     {shown.length ? <div className="task-list">{shown.map((task) => <article className={`task-card ${task.completed ? 'task-done' : ''}`} key={task.id}>
-      <button className={`check-task ${task.completed ? 'checked' : ''}`} onClick={() => void toggle(task)} aria-label={task.completed ? 'Reabrir tarea' : 'Marcar realizada'}><Check size={18}/></button>
-      <div className="task-copy"><h3>{task.title}</h3><p className="muted">{task.assignee === 'team' ? 'Todo el equipo' : staff.find((member) => member.uid === task.assignee)?.name || 'Usuario'} · {stamp(task.createdAt)}{task.completedAt ? ` · Realizada ${stamp(task.completedAt)}` : ''}</p>{task.completionNotes && <p className="muted">{task.completionNotes}</p>}</div>
+      <button className={`check-task ${task.completed ? 'checked' : ''}`} onClick={() => void toggle(task)} aria-label={task.completed ? (isResponsable && !task.reviewedAt ? 'Revisar tarea' : 'Reabrir tarea') : 'Marcar realizada'} title={task.completed ? (isResponsable && !task.reviewedAt ? 'Marcar como revisada' : 'Reabrir tarea') : 'Marcar realizada'}><Check size={18}/></button>
+      <div className="task-copy"><h3>{task.title}</h3><p className="muted">{task.assignee === 'team' ? 'Todo el equipo' : staff.find((member) => member.uid === task.assignee)?.name || 'Usuario'} · {stamp(task.createdAt)}{task.completedAt ? ` · Realizada por ${staff.find((member) => member.uid === task.completedBy)?.name || 'empleado'} · ${stamp(task.completedAt)}` : ''}{task.reviewedAt ? ` · Revisada por gestor · ${stamp(task.reviewedAt)}` : ''}</p>{task.completionNotes && <p className="muted">{task.completionNotes}</p>}</div>
       <span className={`tag ${task.priority === 'alta' ? 'tag-red' : 'tag-blue'}`}>{task.priority === 'alta' ? 'Prioridad alta' : 'Normal'}</span>
       {isResponsable && <button className="icon-button danger" aria-label="Eliminar tarea" onClick={() => void remove(task)}><Trash2 size={17}/></button>}
     </article>)}</div> : <Empty icon={<ClipboardList/>} title="No hay tareas en esta vista" text="Añade tareas para organizar el trabajo diario."/>}
