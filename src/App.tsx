@@ -640,13 +640,12 @@ function ProductCard({ product, isResponsable, onChange, onEdit, onDelete }: {
   onEdit: () => void; onDelete: () => void;
 }) {
   const [exact, setExact] = useState(String(product.stock));
-  const low = product.stock < product.minStock;
   return <article className="product-card">
     <div className="product-photo">{product.photo ? <img src={product.photo} alt=""/> : <Package size={23}/>}</div>
-    <div className="product-info"><div className="product-title"><h3>{product.name}</h3><span className={`tag ${low ? 'tag-amber' : 'tag-green'}`}>{low ? 'Bajo mínimo' : 'En stock'}</span></div>
+    <div className="product-info"><div className="product-title"><h3>{product.name}</h3></div>
       <p className="muted product-meta">{product.category || 'Sin categoría'} · {product.location} · {product.unit}{product.barcode && ` · ${product.barcode}`}</p>
       {product.notes && <p className="product-notes">{product.notes}</p>}
-      <div className="stock-row"><div className="stock-stat"><strong>{product.stock}</strong><span>disponible</span></div><span className="stock-min">Mínimo: {product.minStock}</span>
+      <div className="stock-row"><div className="stock-stat"><strong>{product.stock}</strong><span>disponible</span></div>
         <div className="stock-controls"><button className="stock-button" aria-label={`Restar ${product.name}`} disabled={product.stock <= 0} onClick={() => void onChange(product, -1)}><Minus size={19}/></button><button className="stock-button stock-plus" aria-label={`Sumar ${product.name}`} onClick={() => void onChange(product, 1)}><Plus size={19}/></button></div>
       </div>
       <div className="product-footer"><span className="muted tiny">Actualizado: {stamp(product.updatedAt)}</span><div className="stock-adjust"><label htmlFor={`exact-${product.id}`}>Ajustar:</label><input id={`exact-${product.id}`} type="number" min="0" max="1000000" inputMode="numeric" value={exact} onChange={(e) => setExact(e.target.value)}/><button className="button button-small button-outline" onClick={() => void onChange(product, 0, Number(exact))}>Aplicar</button></div>
@@ -677,7 +676,7 @@ function ProductEditor({ product, initialCode, onClose, onSave }: {
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setError('');
-    if (!draft.name.trim() || draft.stock < 0 || draft.minStock < 0 || draft.recommended < 0) { setError('Revisa el nombre y las cantidades, que deben ser cero o mayores.'); return; }
+    if (!draft.name.trim() || draft.stock < 0) { setError('Revisa el nombre y el stock, que debe ser cero o mayor.'); return; }
     setBusy(true);
     try { await onSave({ ...draft, name: draft.name.trim(), barcode: draft.barcode.trim(), category: draft.category.trim() }, product); }
     catch (reason) { setError(explain(reason)); } finally { setBusy(false); }
@@ -690,8 +689,6 @@ function ProductEditor({ product, initialCode, onClose, onSave }: {
       <Field label="Categoría"><input value={draft.category} onChange={(e) => update('category', e.target.value)} placeholder="Cervezas, refrescos…"/></Field>
       <Field label="Unidad"><select value={draft.unit} onChange={(e) => update('unit', e.target.value)}>{units.map((unit) => <option key={unit}>{unit}</option>)}</select></Field>
       <Field label="Stock disponible"><input required type="number" min="0" max="1000000" value={draft.stock} onChange={(e) => update('stock', Number(e.target.value))}/></Field>
-      <Field label="Stock mínimo"><input required type="number" min="0" max="1000000" value={draft.minStock} onChange={(e) => update('minStock', Number(e.target.value))}/></Field>
-      <Field label="Cantidad recomendada"><input required type="number" min="0" max="1000000" value={draft.recommended} onChange={(e) => update('recommended', Number(e.target.value))}/></Field>
       <Field label="Ubicación"><select value={draft.location} onChange={(e) => update('location', e.target.value)}>{locations.map((location) => <option key={location}>{location}</option>)}</select></Field>
       <Field label="Foto (opcional)"><input type="file" accept="image/*" capture="environment" onChange={(e) => void image(e.target.files?.[0])}/></Field>
       {draft.photo && <div className="photo-preview"><img src={draft.photo} alt="Vista previa"/><button type="button" className="button button-small button-outline" onClick={() => update('photo', '')}>Quitar foto</button></div>}
@@ -747,7 +744,7 @@ function OrderPage({ products, user, notify, isResponsable }: { products: Produc
       <div className="audit-heading"><div><h2>Crear pedido</h2><p className="muted">Elige si pides unidades sueltas o cajas completas.</p></div><span className="tag tag-blue">{selected.length} productos · {totalUnits} botellas/unidades</span></div>
       {products.length===0?<Empty icon={<Package/>} title="Todavía no hay productos" text="Registra primero bebidas y productos en el catálogo."/>:
       <div className="order-product-list">{[...products].sort((x,y)=>x.name.localeCompare(y.name,'es')).map(p=>{const line=lines[p.id]??{quantity:0,mode:'units' as OrderMode,unitsPerBox:p.unitsPerPackage??0};const units=line.mode==='boxes'?line.quantity*line.unitsPerBox:line.quantity;return <article className="order-product-row" key={p.id}>
-        <div className="order-product-info"><b>{p.name}</b><small>{p.brand?p.brand+' · ':''}{p.category} · {p.formatLabel||p.unit}</small><small>Stock: {p.stock} · Mínimo: {p.minStock}</small></div>
+        <div className="order-product-info"><b>{p.name}</b><small>{p.brand?p.brand+' · ':''}{p.category} · {p.formatLabel||p.unit}</small><small>Stock disponible: {p.stock}</small></div>
         <div className="order-line-controls">
           <label className="order-mode"><span>Tipo de pedido</span><select value={line.mode} onChange={e=>setMode(p.id,e.target.value as OrderMode)}><option value="units">Unidades</option><option value="boxes">{(p.packageType||'caja').charAt(0).toUpperCase()+(p.packageType||'caja').slice(1)}</option></select></label>
           {line.mode==='boxes'&&<label className="order-box-size"><span>Unidades por {p.packageType||'caja'}</span><input type="number" inputMode="numeric" min="1" step="1" value={line.unitsPerBox||''} onChange={e=>setUnitsPerBox(p.id,e.target.value===''?0:Number(e.target.value))}/></label>}
