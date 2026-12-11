@@ -147,7 +147,7 @@ service cloud.firestore {
 
     match /tasks/{taskId} {
       allow read: if activeUser();
-      allow create: if activeUser()
+      allow create: if activeUser() && isResponsable()
         && request.resource.data.title is string
         && request.resource.data.priority in ['normal', 'alta']
         && request.resource.data.completed == false
