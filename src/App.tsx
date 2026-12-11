@@ -685,28 +685,36 @@ function ProductEditor({ product, initialCode, onClose, onSave }: {
 }
 
 function OrderPage({ products, user, notify, isResponsable }: { products: Product[]; user: User; notify: (message: string) => void; isResponsable: boolean }) {
-  type OrderLine = { productId: string; name: string; category: string; unit: string; quantity: number; stock: number; price: number };
+  type OrderMode = 'units' | 'boxes';
+  type DraftLine = { quantity: number; mode: OrderMode; unitsPerBox: number };
+  type OrderLine = { productId: string; name: string; category: string; unit: string; quantity: number; mode?: OrderMode; unitsPerBox?: number; totalUnits?: number; stock: number; price: number };
   type SavedOrder = { id: string; status: string; createdBy: string; createdByEmail?: string; createdAt?: { toDate?: () => Date } | string; items: OrderLine[]; totalItems?: number; totalUnits?: number };
-  const [lines,setLines]=useState<Record<string,number>>({});
+  const [lines,setLines]=useState<Record<string,DraftLine>>({});
   const [orders,setOrders]=useState<SavedOrder[]>(()=>{try{return JSON.parse(localStorage.getItem('control-bar-orders')||'[]') as SavedOrder[];}catch{return [];}});
   const [saving,setSaving]=useState(false);
   const [filter,setFilter]=useState<'all'|'mine'>('all');
   const [error,setError]=useState('');
   useEffect(()=>onSnapshot(collection(db,'orders'),snap=>{const cloud=snap.docs.map(d=>({id:d.id,...d.data()} as SavedOrder));setOrders(current=>{const local=current.filter(o=>o.id.startsWith('local-'));const merged=[...cloud,...local];localStorage.setItem('control-bar-orders',JSON.stringify(local));return merged.sort((x,y)=>new Date(typeof y.createdAt==='string'?y.createdAt:y.createdAt?.toDate?.()?.toISOString()??0).getTime()-new Date(typeof x.createdAt==='string'?x.createdAt:x.createdAt?.toDate?.()?.toISOString()??0).getTime());});},()=>{/* El modo personal local sigue disponible aunque Firestore aún no tenga las reglas nuevas. */}),[]);
-  const selected=products.filter(p=>(lines[p.id]??0)>0);
-  const totalUnits=selected.reduce((sum,p)=>sum+(lines[p.id]??0),0);
-  const setQty=(id:string,value:number)=>setLines(old=>{const next={...old};const qty=Math.max(0,Math.floor(Number.isFinite(value)?value:0));if(qty===0)delete next[id];else next[id]=qty;return next;});
+  const selected=products.filter(p=>(lines[p.id]?.quantity??0)>0);
+  const lineUnits=(line:DraftLine)=>line.mode==='boxes'?line.quantity*line.unitsPerBox:line.quantity;
+  const totalUnits=selected.reduce((sum,p)=>sum+lineUnits(lines[p.id]),0);
+  const setQty=(id:string,value:number)=>setLines(old=>{const next={...old};const current=next[id]??{quantity:0,mode:'units' as OrderMode,unitsPerBox:0};const quantity=Math.max(0,Math.floor(Number.isFinite(value)?value:0));if(quantity===0){delete next[id];}else next[id]={...current,quantity};return next;});
+  const setMode=(id:string,mode:OrderMode)=>setLines(old=>({...old,[id]:{...(old[id]??{quantity:0,unitsPerBox:0}),mode}}));
+  const setUnitsPerBox=(id:string,value:number)=>setLines(old=>({...old,[id]:{...(old[id]??{quantity:0,mode:'boxes' as OrderMode}),unitsPerBox:Math.max(0,Math.floor(Number.isFinite(value)?value:0))}}));
   const suggested=(p:Product)=>Math.max(0,p.stock<p.minStock?Math.max(p.recommended,p.minStock-p.stock):0);
-  const fillSuggested=()=>setLines(Object.fromEntries(products.map(p=>[p.id,suggested(p)]).filter(([,q])=>Number(q)>0)));
+  const fillSuggested=()=>setLines(Object.fromEntries(products.map(p=>[p.id,{quantity:suggested(p),mode:'units' as OrderMode,unitsPerBox:0}]).filter(([,line])=>(line as DraftLine).quantity>0)));
   const saveOrder=async()=>{
     if(!selected.length){setError('Añade al menos un producto y una cantidad al pedido.');return;}
+    const incomplete=selected.find(p=>lines[p.id].mode==='boxes'&&lines[p.id].unitsPerBox<1);
+    if(incomplete){setError('Indica cuántas botellas contiene cada caja de '+incomplete.name+'.');return;}
     setSaving(true);setError('');
-    const items=selected.map(p=>({productId:p.id,name:p.name,category:p.category,unit:p.formatLabel||p.unit,quantity:lines[p.id]??0,stock:p.stock,price:Number(p.price??0)}));
+    const items:OrderLine[]=selected.map(p=>{const line=lines[p.id];const total=lineUnits(line);return {productId:p.id,name:p.name,category:p.category,unit:p.formatLabel||p.unit,quantity:line.quantity,mode:line.mode,unitsPerBox:line.mode==='boxes'?line.unitsPerBox:1,totalUnits:total,stock:p.stock,price:Number(p.price??0)};});
+    const orderTotalUnits=items.reduce((sum,item)=>sum+(item.totalUnits??item.quantity),0);
     try{
       const ref=doc(collection(db,'orders'));
-      await setDoc(ref,{status:'pending',createdBy:user.uid,createdByEmail:user.email??'',createdAt:serverTimestamp(),items,totalItems:items.length,totalUnits});
+      await setDoc(ref,{status:'pending',createdBy:user.uid,createdByEmail:user.email??'',createdAt:serverTimestamp(),items,totalItems:items.length,totalUnits:orderTotalUnits});
       setLines({});notify('Pedido enviado y guardado en la nube.');
-    }catch(reason){const localOrder:SavedOrder={id:'local-'+Date.now(),status:'pending',createdBy:user.uid,createdByEmail:user.email??'',createdAt:new Date().toISOString(),items,totalItems:items.length,totalUnits};setOrders(current=>{const next=[localOrder,...current.filter(o=>!o.id.startsWith('local-'))];localStorage.setItem('control-bar-orders',JSON.stringify(next.filter(o=>o.id.startsWith('local-'))));return next;});setLines({});setError('Firebase todavía no permite guardar pedidos compartidos. Este pedido se ha guardado en este teléfono para que puedas trabajar ahora.');notify('Pedido guardado en este dispositivo.');}
+    }catch(reason){const localOrder:SavedOrder={id:'local-'+Date.now(),status:'pending',createdBy:user.uid,createdByEmail:user.email??'',createdAt:new Date().toISOString(),items,totalItems:items.length,totalUnits:orderTotalUnits};setOrders(current=>{const next=[localOrder,...current.filter(o=>!o.id.startsWith('local-'))];localStorage.setItem('control-bar-orders',JSON.stringify(next.filter(o=>o.id.startsWith('local-'))));return next;});setLines({});setError('Firebase todavía no permite guardar pedidos compartidos. Este pedido se ha guardado en este teléfono para que puedas trabajar ahora.');notify('Pedido guardado en este dispositivo.');}
     finally{setSaving(false);}
   };
   const changeStatus=async(order:SavedOrder,status:'approved'|'received')=>{
@@ -716,20 +724,25 @@ function OrderPage({ products, user, notify, isResponsable }: { products: Produc
   const visibleOrders=orders.filter(o=>filter==='all'||o.createdBy===user.uid);
   const statusLabel=(s:string)=>s==='pending'?'Pendiente':s==='approved'?'Aprobado':s==='received'?'Recibido':'Borrador';
   return <section>
-    <PageHeading eyebrow="COMPRAS Y REPOSICIÓN" title="Pedidos" description="Prepara pedidos manuales, envíalos y consulta su estado." action={<><button className="button button-outline" onClick={fillSuggested}>Rellenar reposición sugerida</button><button className="button button-primary" disabled={saving||!selected.length} onClick={()=>void saveOrder()}><ShoppingCart size={17}/>{saving?'Enviando…':'Enviar pedido'}</button></>}/>
+    <PageHeading eyebrow="COMPRAS Y REPOSICIÓN" title="Pedidos" description="Prepara pedidos por unidades o cajas y consulta su estado." action={<><button className="button button-outline" onClick={fillSuggested}>Rellenar reposición sugerida</button><button className="button button-primary" disabled={saving||!selected.length} onClick={()=>void saveOrder()}><ShoppingCart size={17}/>{saving?'Enviando…':'Enviar pedido'}</button></>}/>
     {error&&<div className="notice notice-error">{error}</div>}
     <div className="order-compose">
-      <div className="audit-heading"><div><h2>Crear pedido</h2><p className="muted">Selecciona cualquier producto, aunque tenga stock suficiente.</p></div><span className="tag tag-blue">{selected.length} productos · {totalUnits} unidades</span></div>
+      <div className="audit-heading"><div><h2>Crear pedido</h2><p className="muted">Elige si pides unidades sueltas o cajas completas.</p></div><span className="tag tag-blue">{selected.length} productos · {totalUnits} botellas/unidades</span></div>
       {products.length===0?<Empty icon={<Package/>} title="Todavía no hay productos" text="Registra primero bebidas y productos en el catálogo."/>:
-      <div className="order-product-list">{[...products].sort((x,y)=>x.name.localeCompare(y.name,'es')).map(p=><article className="order-product-row" key={p.id}>
-        <div className="order-product-info"><b>{p.name}</b><small>{p.brand? p.brand+' · ':''}{p.category} · {p.formatLabel||p.unit}</small><small>Stock: {p.stock} · Mínimo: {p.minStock}</small></div>
-        <div className="order-qty"><span>Cantidad a pedir</span><div className="order-qty-control"><button type="button" className="order-qty-step" aria-label="Restar una unidad" disabled={!lines[p.id]} onClick={()=>setQty(p.id,(lines[p.id]??0)-1)}>−</button><input aria-label={'Cantidad de '+p.name} type="number" inputMode="numeric" min="0" step="1" value={lines[p.id]||''} onChange={e=>setQty(p.id,e.target.value===""?0:Number(e.target.value))}/><button type="button" className="order-qty-step" aria-label="Añadir una unidad" onClick={()=>setQty(p.id,(lines[p.id]??0)+1)}>+</button></div></div>
-      </article>)}</div>}
+      <div className="order-product-list">{[...products].sort((x,y)=>x.name.localeCompare(y.name,'es')).map(p=>{const line=lines[p.id]??{quantity:0,mode:'units' as OrderMode,unitsPerBox:0};const units=line.mode==='boxes'?line.quantity*line.unitsPerBox:line.quantity;return <article className="order-product-row" key={p.id}>
+        <div className="order-product-info"><b>{p.name}</b><small>{p.brand?p.brand+' · ':''}{p.category} · {p.formatLabel||p.unit}</small><small>Stock: {p.stock} · Mínimo: {p.minStock}</small></div>
+        <div className="order-line-controls">
+          <label className="order-mode"><span>Tipo de pedido</span><select value={line.mode} onChange={e=>setMode(p.id,e.target.value as OrderMode)}><option value="units">Unidades</option><option value="boxes">Cajas</option></select></label>
+          {line.mode==='boxes'&&<label className="order-box-size"><span>Botellas por caja</span><input type="number" inputMode="numeric" min="1" step="1" value={line.unitsPerBox||''} onChange={e=>setUnitsPerBox(p.id,e.target.value===''?0:Number(e.target.value))}/></label>}
+          <div className="order-qty"><span>{line.mode==='boxes'?'Número de cajas':'Cantidad de unidades'}</span><div className="order-qty-control"><button type="button" className="order-qty-step" aria-label="Restar cantidad" disabled={!line.quantity} onClick={()=>setQty(p.id,line.quantity-1)}>−</button><input aria-label={'Cantidad de '+p.name} type="number" inputMode="numeric" min="0" step="1" value={line.quantity||''} onChange={e=>setQty(p.id,e.target.value===''?0:Number(e.target.value))}/><button type="button" className="order-qty-step" aria-label="Añadir cantidad" onClick={()=>setQty(p.id,line.quantity+1)}>+</button></div></div>
+          {line.quantity>0&&<small className="order-line-total">{line.mode==='boxes'?line.quantity+' cajas × '+line.unitsPerBox+' = '+units+' botellas':'Total: '+units+' unidades'}</small>}
+        </div>
+      </article>})}</div>}
       <div className="inline-actions"><button className="button button-outline" onClick={()=>setLines({})}>Vaciar pedido</button><button className="button button-primary" disabled={saving||!selected.length} onClick={()=>void saveOrder()}><ShoppingCart size={17}/>{saving?'Enviando…':'Guardar y enviar pedido'}</button></div>
     </div>
-    <div className="audit-heading"><div><h2>Historial de pedidos</h2><p className="muted">Pedidos sincronizados entre los dispositivos autorizados.</p></div><div className="filter-tabs"><button className={filter==='all'?'filter-tab selected':'filter-tab'} onClick={()=>setFilter('all')}>Todos</button><button className={filter==='mine'?'filter-tab selected':'filter-tab'} onClick={()=>setFilter('mine')}>Los míos</button></div></div>
+    <div className="audit-heading"><div><h2>Historial de pedidos</h2><p className="muted">Consulta los pedidos guardados en este dispositivo o sincronizados.</p></div><div className="filter-tabs"><button className={filter==='all'?'filter-tab selected':'filter-tab'} onClick={()=>setFilter('all')}>Todos</button><button className={filter==='mine'?'filter-tab selected':'filter-tab'} onClick={()=>setFilter('mine')}>Los míos</button></div></div>
     {visibleOrders.length===0?<Empty icon={<ShoppingCart/>} title="Todavía no hay pedidos guardados" text="Crea el primer pedido arriba; aparecerá aquí cuando se guarde."/>:
-      <div className="saved-order-list">{visibleOrders.map(order=><article className="saved-order-card" key={order.id}><div className="saved-order-head"><div><b>Pedido · {stamp(order.createdAt)}</b><small>{order.createdByEmail||'Usuario'} · {order.totalItems??order.items?.length??0} productos · {order.totalUnits??0} unidades</small></div><span className={order.status==='received'?'tag tag-green':order.status==='approved'?'tag tag-blue':'tag tag-amber'}>{statusLabel(order.status)}</span></div><div className="saved-order-items">{(order.items??[]).map((item,i)=><span key={item.productId||i}>{item.name}: <b>{item.quantity} {item.unit}</b></span>)}</div>{isResponsable&&order.status!=='received'&&<div className="inline-actions">{order.status==='pending'&&<button className="button button-small button-outline" onClick={()=>void changeStatus(order,'approved')}>Aprobar pedido</button>}<button className="button button-small button-primary" onClick={()=>void changeStatus(order,'received')}>Marcar recibido</button></div>}</article>)}</div>}
+      <div className="saved-order-list">{visibleOrders.map(order=><article className="saved-order-card" key={order.id}><div className="saved-order-head"><div><b>Pedido · {stamp(order.createdAt)}</b><small>{order.createdByEmail||'Usuario'} · {order.totalItems??order.items?.length??0} productos · {order.totalUnits??0} botellas/unidades</small></div><span className={order.status==='received'?'tag tag-green':order.status==='approved'?'tag tag-blue':'tag tag-amber'}>{statusLabel(order.status)}</span></div><div className="saved-order-items">{(order.items??[]).map((item,i)=><span key={item.productId||i}>{item.name}: <b>{item.mode==='boxes'?item.quantity+' cajas ('+(item.unitsPerBox??'?')+' por caja = '+(item.totalUnits??item.quantity*(item.unitsPerBox??1))+' botellas)':item.quantity+' unidades'} · {item.unit}</b></span>)}</div>{isResponsable&&order.status!=='received'&&<div className="inline-actions">{order.status==='pending'&&<button className="button button-small button-outline" onClick={()=>void changeStatus(order,'approved')}>Aprobar pedido</button>}<button className="button button-small button-primary" onClick={()=>void changeStatus(order,'received')}>Marcar recibido</button></div>}</article>)}</div>}
   </section>;
 }
 
