@@ -2,11 +2,12 @@ import { useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Plus, Search, Minus, Pencil, Trash2, Package, X } from 'lucide-react';
 
-type Unit = 'ml' | 'cl' | 'L' | 'g' | 'kg' | 'ud';
+type Unit = 'ml' | 'cl' | 'dl' | 'L' | 'mg' | 'g' | 'kg' | 'ud';
 export type CatalogProduct = {
   id: string; name: string; barcode: string; photo?: string; category: string; unit: string;
   stock: number; minStock: number; recommended: number; location: string; notes?: string;
   brand?: string; volumeAmount?: number; volumeUnit?: Unit; formatLabel?: string;
+  packageType?: 'caja' | 'paquete' | 'pack' | 'bandeja' | 'fardo' | 'saco'; unitsPerPackage?: number;
   normalizedMl?: number; price?: number; sku?: string;
 };
 export type CatalogDraft = Omit<CatalogProduct, 'id'>;
@@ -19,10 +20,11 @@ type Props = {
   notify: (message: string) => void;
 };
 const categories = ['Refrescos','Aguas','Cervezas','Vinos y Licores','Zumos y Néctares','Lácteos y Vegetales','Café e Infusiones','Aceites y Vinagres','Conservas y Despensa','Limpieza'];
-const units: Unit[] = ['cl','ml','L','g','kg','ud'];
+const units: Unit[] = ['cl','dl','L','ml','mg','g','kg','ud'];
+const unitNames: Record<Unit,string> = {cl:'centilitros (cl)',dl:'decilitros (dl)',L:'litros (L)',ml:'mililitros (ml)',mg:'miligramos (mg)',g:'gramos (g)',kg:'kilogramos (kg)',ud:'unidades (ud)'};
 const volumeLabel = (amount: number, unit: Unit) => `${new Intl.NumberFormat('es-ES',{maximumFractionDigits:3}).format(amount)} ${unit}`;
-const mlValue = (amount: number, unit: Unit) => unit==='ml'?amount:unit==='cl'?amount*10:unit==='L'?amount*1000:0;
-const empty = (): CatalogDraft => ({name:'',barcode:'',category:'Refrescos',unit:'unidad',stock:0,minStock:0,recommended:0,location:'Almacén',notes:'',brand:'',volumeAmount:33,volumeUnit:'cl',formatLabel:'33 cl',normalizedMl:330,price:0,sku:''});
+const mlValue = (amount: number, unit: Unit) => unit==='ml'?amount:unit==='cl'?amount*10:unit==='dl'?amount*100:unit==='L'?amount*1000:0;
+const empty = (): CatalogDraft => ({name:'',barcode:'',category:'Refrescos',unit:'unidad',stock:0,minStock:0,recommended:0,location:'Almacén',notes:'',brand:'',volumeAmount:33,volumeUnit:'cl',formatLabel:'33 cl',normalizedMl:330,price:0,sku:'',packageType:'caja',unitsPerPackage:24});
 export default function CatalogPage({products,isResponsable,onSave,onStockChange,onDelete,notify}:Props) {
  const [search,setSearch]=useState(''); const [category,setCategory]=useState('ALL');
  const [editing,setEditing]=useState<CatalogProduct|null|false>(false);
@@ -35,7 +37,7 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
   if(!draft.name.trim()||!draft.category.trim()||!Number.isFinite(draft.stock)||draft.stock<0||draft.minStock<0||draft.recommended<0||Number(draft.price)<0){setError('Revisa nombre, categoría, stock y precio.');return;}
   const amount=Number(draft.volumeAmount)||0; const unit=(draft.volumeUnit||'ud') as Unit;
   const normalized=mlValue(amount,unit);
-  const payload={...draft,name:draft.name.trim(),barcode:draft.barcode.trim(),brand:(draft.brand??'').trim(),category:draft.category.trim(),volumeAmount:amount,volumeUnit:unit,formatLabel:amount>0?volumeLabel(amount,unit):'Unidad',normalizedMl:normalized,price:Number(draft.price)||0,sku:(draft.sku??'').trim(),notes:(draft.notes??'').trim()};
+  const payload={...draft,name:draft.name.trim(),barcode:draft.barcode.trim(),brand:(draft.brand??'').trim(),category:draft.category.trim(),volumeAmount:amount,volumeUnit:unit,formatLabel:amount>0?volumeLabel(amount,unit):'Sin formato',normalizedMl:normalized,price:Number(draft.price)||0,sku:(draft.sku??'').trim(),notes:(draft.notes??'').trim()};
   setBusy(true);try{await onSave(payload,editing||null);setEditing(false);notify(editing?'Ficha actualizada.':'Producto añadido al almacén y catálogo.');}catch(reason){setError(reason instanceof Error?reason.message:'No se pudo guardar el producto.');}finally{setBusy(false);}
  };
  return <section>
@@ -56,9 +58,14 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
     <label className="field">Nombre<input required maxLength={100} value={draft.name} onChange={e=>set('name',e.target.value)}/></label>
     <label className="field">Marca<input value={draft.brand??''} onChange={e=>set('brand',e.target.value)} placeholder="Marca"/></label>
     <label className="field">Categoría<select value={draft.category} onChange={e=>set('category',e.target.value)}>{categoriesShown.map(c=><option key={c}>{c}</option>)}</select></label>
-    <div className="field form-full"><span>Formatos habituales</span><div className="format-presets">{[['20','cl'],['25','cl'],['33','cl'],['500','ml'],['750','ml'],['1','L'],['1.5','L'],['2','L'],['5','L']].map(([amount,unit])=><button type="button" className={Number(draft.volumeAmount)===Number(amount)&&draft.volumeUnit===unit?'chip-button selected':'chip-button'} key={amount+unit} onClick={()=>{set('volumeAmount',Number(amount));set('volumeUnit',unit);}}>{amount.replace('.',',')} {unit}</button>)}</div></div>
-    <label className="field">Formato / cantidad<input type="number" min="0" step="0.001" value={draft.volumeAmount??''} placeholder="Cantidad del envase" onChange={e=>set('volumeAmount',Number(e.target.value))}/></label>
-    <label className="field">Unidad de formato<select value={draft.volumeUnit??'cl'} onChange={e=>set('volumeUnit',e.target.value)}>{units.map(u=><option key={u}>{u}</option>)}</select></label>
+    <div className="field form-full"><span>¿De cuánto es cada botella o envase?</span><div className="format-select-row">
+      <label className="field"><span>Cantidad (0 a 60)</span><select value={draft.volumeAmount??0} onChange={e=>set('volumeAmount',Number(e.target.value))}>{Array.from({length:61},(_,n)=><option key={n} value={n}>{n}</option>)}</select></label>
+      <label className="field"><span>Medida</span><select value={draft.volumeUnit??'cl'} onChange={e=>set('volumeUnit',e.target.value)}>{units.map(u=><option key={u} value={u}>{unitNames[u]}</option>)}</select></label>
+    </div><small className="muted">Ejemplo: 33 centilitros, 1 litro o 500 mililitros.</small></div>
+    <div className="field form-full"><span>¿Cómo viene agrupado el producto?</span><div className="format-select-row">
+      <label className="field"><span>Tipo de envase de pedido</span><select value={draft.packageType??'caja'} onChange={e=>set('packageType',e.target.value)}>{['caja','paquete','pack','bandeja','fardo','saco'].map(v=><option key={v} value={v}>{v.charAt(0).toUpperCase()+v.slice(1)}</option>)}</select></label>
+      <label className="field"><span>Unidades por cada {draft.packageType??'caja'}</span><input type="number" min="0" max="1000" step="1" value={draft.unitsPerPackage||''} placeholder="Ej. 24" onChange={e=>set('unitsPerPackage',Number(e.target.value))}/></label>
+    </div><small className="muted">Ejemplo: caja de 24 botellas o paquete de 6 botellas.</small></div>
     <label className="field">Precio por unidad (€)<input type="number" min="0" step="0.01" value={draft.price||''} placeholder="Introduce el precio" onChange={e=>set('price',Number(e.target.value))}/></label>
     <label className="field">Stock disponible<input required type="number" min="0" max="1000000" value={draft.stock||''} placeholder="Escribe el stock" onChange={e=>set('stock',Number(e.target.value))}/></label>
     <label className="field">Stock mínimo<input required type="number" min="0" max="1000000" value={draft.minStock||''} placeholder="Escribe el mínimo" onChange={e=>set('minStock',Number(e.target.value))}/></label>
