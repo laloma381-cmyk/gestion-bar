@@ -394,6 +394,15 @@ body,.app-shell{background:#f8fafc;color:#0f172a}
   .sidebar,.topbar,.bottom-nav,.no-print{display:none!important}
 }
 
+/* Marca visible en cada bebida del almacén */
+.product-brand{
+ display:inline-flex;align-items:center;max-width:100%;padding:4px 9px;
+ border:1px solid #38bdf855;border-radius:999px;
+ background:#0c4a6e66;color:#7dd3fc;font-size:11px;font-weight:800;
+ letter-spacing:.025em;overflow-wrap:anywhere
+}
+.product-title{gap:8px}
+
 /* Catálogo integrado */
 .catalog-filter{min-height:46px;padding:0 12px;border:1px solid #d8dee8;border-radius:11px;background:#fff;color:#253247}
 .catalog-list{display:grid;gap:12px}
