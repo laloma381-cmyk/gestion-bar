@@ -4,7 +4,7 @@ import { Plus, Search, Minus, Pencil, Trash2, Package, X } from 'lucide-react';
 
 type Unit = 'ml' | 'cl' | 'L' | 'g' | 'kg' | 'ud';
 export type CatalogProduct = {
-  id: string; name: string; barcode: string; category: string; unit: string;
+  id: string; name: string; barcode: string; photo?: string; category: string; unit: string;
   stock: number; minStock: number; recommended: number; location: string; notes?: string;
   brand?: string; volumeAmount?: number; volumeUnit?: Unit; formatLabel?: string;
   normalizedMl?: number; price?: number; sku?: string;
