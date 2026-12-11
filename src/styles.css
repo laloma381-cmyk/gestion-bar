@@ -454,3 +454,5 @@ body,.app-shell{background:#f8fafc;color:#0f172a}
 /* Escáner desde el catálogo */
 .catalog-heading-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 @media(max-width:520px){.catalog-heading-actions{width:100%}.catalog-heading-actions .button{flex:1;justify-content:center}}
+
+.scanner-photo-button{display:flex;width:100%;justify-content:center;align-items:center;gap:9px;margin-top:12px;cursor:pointer}.scanner-photo-button input{display:none}
