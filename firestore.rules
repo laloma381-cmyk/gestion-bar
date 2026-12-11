@@ -64,7 +64,7 @@ service cloud.firestore {
       allow update: if activeUser() && isResponsable()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'name', 'email', 'role'])
         && request.resource.data.email == resource.data.email
-        && request.resource.data.role in ['responsable', 'camarero']
+        && request.resource.data.role == resource.data.role
         && (request.auth.uid != uid || request.auth.token.email.lower() == 'juanangelgarciajimenez4@gmail.com');
       allow update: if activeUser() && request.auth.uid == uid && !isResponsable()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name']);
@@ -87,7 +87,7 @@ service cloud.firestore {
       allow read: if activeUser();
       allow update: if activeUser() && isResponsable()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'name', 'role', 'lastSeen'])
-        && request.resource.data.role in ['responsable', 'camarero']
+        && request.resource.data.role == resource.data.role
         && request.resource.data.email == resource.data.email;
       allow update: if activeUser() && request.auth.uid == uid && !isResponsable()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastSeen']);
@@ -148,7 +148,7 @@ service cloud.firestore {
     }
 
     match /tasks/{taskId} {
-      allow read: if activeUser();
+      allow read: if activeUser() && (isResponsable() || resource.data.assignee == request.auth.uid || resource.data.assignee == 'team');
       allow create: if activeUser() && isResponsable()
         && request.resource.data.title is string
         && request.resource.data.priority in ['normal', 'alta']
