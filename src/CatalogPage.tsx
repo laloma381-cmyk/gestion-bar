@@ -22,18 +22,18 @@ type Props = {
   scannedBarcode: string;
   onBarcodeHandled: () => void;
 };
-const categories = ['Refrescos','Aguas','Cervezas','Vinos y Licores','Zumos y Néctares','Lácteos y Vegetales','Café e Infusiones','Aceites y Vinagres','Conservas y Despensa','Limpieza'];
+const categories = ['Cerveza','Refrescos','Agua','Vino Tinto','Vino Blanco','Tinto de Verano','Whisky Primera Marca','whisky','Ginebra Primera Marca','Ginebra','Ron Primera Marca','Ron','Varios'];
 const units: Unit[] = ['cl','dl','L','ml','mg','g','kg','ud'];
 const unitNames: Record<Unit,string> = {cl:'centilitros (cl)',dl:'decilitros (dl)',L:'litros (L)',ml:'mililitros (ml)',mg:'miligramos (mg)',g:'gramos (g)',kg:'kilogramos (kg)',ud:'unidades (ud)'};
 const volumeLabel = (amount: number, unit: Unit) => `${new Intl.NumberFormat('es-ES',{maximumFractionDigits:3}).format(amount)} ${unit}`;
 const mlValue = (amount: number, unit: Unit) => unit==='ml'?amount:unit==='cl'?amount*10:unit==='dl'?amount*100:unit==='L'?amount*1000:0;
-const empty = (): CatalogDraft => ({name:'',barcode:'',category:'Refrescos',unit:'unidad',stock:0,minStock:0,recommended:0,location:'Almacén',notes:'',brand:'',volumeAmount:33,volumeUnit:'cl',formatLabel:'33 cl',normalizedMl:330,price:0,sku:'',packageType:'caja',unitsPerPackage:24});
+const empty = (): CatalogDraft => ({name:'',barcode:'',category:'',unit:'unidad',stock:0,minStock:0,recommended:0,location:'Almacén',notes:'',brand:'',volumeAmount:33,volumeUnit:'cl',formatLabel:'33 cl',normalizedMl:330,price:0,sku:'',packageType:'caja',unitsPerPackage:24});
 export default function CatalogPage({products,isResponsable,onSave,onStockChange,onDelete,notify,onStartScan,scannedBarcode,onBarcodeHandled}:Props) {
  const [search,setSearch]=useState(''); const [category,setCategory]=useState('ALL');
  const [editing,setEditing]=useState<CatalogProduct|null|false>(false);
  const [draft,setDraft]=useState<CatalogDraft>(empty()); const [stockPackages,setStockPackages]=useState(0); const [looseUnits,setLooseUnits]=useState(0); const [busy,setBusy]=useState(false); const [error,setError]=useState(''); const [lookupMessage,setLookupMessage]=useState('');
  const filtered=useMemo(()=>products.filter(p=>(category==='ALL'||p.category===category)&&`${p.name} ${p.brand??''} ${p.sku??''} ${p.category} ${p.formatLabel??''}`.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>a.name.localeCompare(b.name,'es')),[products,category,search]);
- const categoriesShown=useMemo(()=>Array.from(new Set([...categories,...products.map(p=>p.category).filter(Boolean)])).sort((a,b)=>a.localeCompare(b,'es')),[products]);
+ const categoriesShown=categories;
  const open=(product:CatalogProduct|null)=>{const next=product?{...empty(),...product}:empty();const packSize=Math.max(1,Number(next.unitsPerPackage)||1);setEditing(product);setDraft(next);setStockPackages(product?Math.floor(product.stock/packSize):0);setLooseUnits(product?product.stock%packSize:0);setError('');setLookupMessage('');};
  const setPackageCount=(value:number)=>{const count=Math.max(0,Math.floor(Number.isFinite(value)?value:0));const packSize=Math.max(1,Number(draft.unitsPerPackage)||1);setStockPackages(count);setDraft(old=>({...old,stock:count*packSize+looseUnits}));};
  const setPackageSize=(value:number)=>{const packSize=Math.max(1,Math.floor(Number.isFinite(value)?value:1));const total=draft.stock;const count=Math.floor(total/packSize);const remainder=total%packSize;setStockPackages(count);setLooseUnits(remainder);setDraft(old=>({...old,unitsPerPackage:packSize,stock:total}));};
@@ -57,7 +57,7 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
      const rawUnit=qty?qty[2].toLowerCase():'cl';
      const volumeUnit=(rawUnit==='l'?'L':rawUnit) as Unit;
      const categoryText=`${p.categories||''} ${(p.categories_tags||[]).join(' ')}`.toLowerCase();
-     const categoryName=categoryText.includes('water')||categoryText.includes('agua')?'Aguas':categoryText.includes('beer')||categoryText.includes('cerveza')?'Cervezas':categoryText.includes('juice')||categoryText.includes('zumo')?'Zumos y Néctares':categoryText.includes('milk')||categoryText.includes('leche')?'Lácteos y Vegetales':'Refrescos';
+     const categoryName=categoryText.includes('water')||categoryText.includes('agua')?'Agua':categoryText.includes('beer')||categoryText.includes('cerveza')?'Cerveza':categoryText.includes('wine')||categoryText.includes('vino')?'Vino Tinto':categoryText.includes('gin')||categoryText.includes('ginebra')?'Ginebra':categoryText.includes('rum')||categoryText.includes('ron')?'Ron':categoryText.includes('whisky')||categoryText.includes('whiskey')?'whisky':categoryText.includes('vermouth')||categoryText.includes('sangria')?'Tinto de Verano':'Refrescos';
      setDraft(old=>({...old,name:name||old.name,brand:brand||old.brand,category:categoryName,volumeAmount:amount,volumeUnit,formatLabel:qty?`${amount} ${volumeUnit}`:old.formatLabel,normalizedMl:mlValue(amount,volumeUnit)}));
      setLookupMessage(name?`Producto localizado en Open Food Facts: ${name}. Comprueba los datos y guarda.`:'Código localizado. Completa el nombre y revisa el formato.');
     } else setLookupMessage('El código no aparece en la base externa. Puedes registrar el producto manualmente; el código ya está rellenado.');
@@ -91,7 +91,7 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
    <form className="form-grid" onSubmit={submit}>{lookupMessage&&<div className="notice notice-info form-full">{lookupMessage}</div>}{error&&<div className="notice notice-error form-full">{error}</div>}
     <label className="field">Nombre<input required maxLength={100} value={draft.name} onChange={e=>set('name',e.target.value)}/></label>
     <label className="field">Marca<input value={draft.brand??''} onChange={e=>set('brand',e.target.value)} placeholder="Marca"/></label>
-    <label className="field">Categoría<select value={draft.category} onChange={e=>set('category',e.target.value)}>{categoriesShown.map(c=><option key={c}>{c}</option>)}</select></label>
+    <label className="field">Categoría<select required value={draft.category} onChange={e=>set('category',e.target.value)}><option value="" disabled>Categoría de bebida</option>{categories.map(c=><option key={c} value={c}>{c}</option>)}</select></label>
     <div className="field form-full"><span>¿De cuánto es cada botella o envase?</span><div className="format-select-row">
       <label className="field"><span>Cantidad (0 a 60)</span><select value={draft.volumeAmount??0} onChange={e=>set('volumeAmount',Number(e.target.value))}>{Array.from({length:121},(_,i)=>i/2).map(n=><option key={n} value={n}>{Number.isInteger(n)?n:n.toLocaleString('es-ES',{maximumFractionDigits:1})}</option>)}</select></label>
       <label className="field"><span>Medida</span><select value={draft.volumeUnit??'cl'} onChange={e=>set('volumeUnit',e.target.value)}>{units.map(u=><option key={u} value={u}>{unitNames[u]}</option>)}</select></label>
@@ -101,7 +101,7 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
       <label className="field"><span>Unidades por cada {draft.packageType??'caja'}</span><input type="number" min="1" max="1000" step="1" value={draft.unitsPerPackage||''} placeholder="Ej. 24" onChange={e=>setPackageSize(Number(e.target.value))}/></label>
     </div><small className="muted">Ejemplos: caja de 12 botellas de 1,5 L o paquete de 24 botellas pequeñas de 33 cl.</small></div>
     <label className="field">Stock disponible ({draft.packageType??'cajas'})<input required type="number" min="0" max="1000000" step="1" value={stockPackages||''} placeholder="Ej. 5" onChange={e=>setPackageCount(Number(e.target.value))}/></label>
-    <div className="field"><span>Total calculado en botellas/unidades</span><strong className="stock-total-preview">{draft.stock.toLocaleString('es-ES')} { ['Refrescos','Aguas','Cervezas','Vinos y Licores','Zumos y Néctares'].includes(draft.category) ? 'botellas/unidades' : 'unidades'}</strong><small className="muted">{stockPackages} {draft.packageType==='caja'?'cajas':(draft.packageType??'caja')+'s'} × {draft.unitsPerPackage||1} + {looseUnits} sueltas.</small></div>
+    <div className="field"><span>Total calculado en botellas/unidades</span><strong className="stock-total-preview">{draft.stock.toLocaleString('es-ES')} { ['Cerveza','Refrescos','Agua','Vino Tinto','Vino Blanco','Tinto de Verano','Whisky Primera Marca','whisky','Ginebra Primera Marca','Ginebra','Ron Primera Marca','Ron'].includes(draft.category) ? 'botellas/unidades' : 'unidades'}</strong><small className="muted">{stockPackages} {draft.packageType==='caja'?'cajas':(draft.packageType??'caja')+'s'} × {draft.unitsPerPackage||1} + {looseUnits} sueltas.</small></div>
     <label className="field">SKU / referencia<input value={draft.sku??''} onChange={e=>set('sku',e.target.value)}/></label>
     <label className="field">Código de barras<input value={draft.barcode} onChange={e=>set('barcode',e.target.value)}/></label>
     <label className="field">Observaciones<textarea rows={2} value={draft.notes??''} onChange={e=>set('notes',e.target.value)}/></label>
