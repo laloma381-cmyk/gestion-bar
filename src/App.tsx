@@ -456,15 +456,10 @@ function App() {
   };
 
   const handleScan = (code: string) => {
-    setScannerOpen(false); setScanCode(code);
-    const found = products.find((product) => product.barcode === code);
-    if (found) {
-      setSearch(code);
-      notify(`Producto encontrado: ${found.name}. Ajusta el stock en la lista.`);
-    } else {
-      setProductDialog(null);
-      notify(`Código ${code}: completa los datos para registrarlo.`);
-    }
+    setScannerOpen(false);
+    setScanCode(code);
+    setTab('catalog');
+    setCatalogScannedBarcode(code);
   };
 
   const saveEvent = async (data: { type: string; name: string; date: string; attendees: number; notes: string; items: { productId: string; quantity: number }[] }) => {
