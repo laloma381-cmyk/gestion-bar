@@ -36,7 +36,7 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
  const categoriesShown=useMemo(()=>Array.from(new Set([...categories,...products.map(p=>p.category).filter(Boolean)])).sort((a,b)=>a.localeCompare(b,'es')),[products]);
  const open=(product:CatalogProduct|null)=>{const next=product?{...empty(),...product}:empty();const packSize=Math.max(1,Number(next.unitsPerPackage)||1);setEditing(product);setDraft(next);setStockPackages(product?Math.floor(product.stock/packSize):0);setLooseUnits(product?product.stock%packSize:0);setError('');setLookupMessage('');};
  const setPackageCount=(value:number)=>{const count=Math.max(0,Math.floor(Number.isFinite(value)?value:0));const packSize=Math.max(1,Number(draft.unitsPerPackage)||1);setStockPackages(count);setDraft(old=>({...old,stock:count*packSize+looseUnits}));};
- const setPackageSize=(value:number)=>{const packSize=Math.max(1,Math.floor(Number.isFinite(value)?value:1));const remainder=draft.stock%packSize;setLooseUnits(remainder);setDraft(old=>({...old,unitsPerPackage:packSize,stock:stockPackages*packSize+remainder}));};
+ const setPackageSize=(value:number)=>{const packSize=Math.max(1,Math.floor(Number.isFinite(value)?value:1));const total=draft.stock;const count=Math.floor(total/packSize);const remainder=total%packSize;setStockPackages(count);setLooseUnits(remainder);setDraft(old=>({...old,unitsPerPackage:packSize,stock:total}));};
  useEffect(()=>{
   if(!scannedBarcode) return;
   const code=scannedBarcode.trim();
@@ -101,7 +101,7 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
       <label className="field"><span>Unidades por cada {draft.packageType??'caja'}</span><input type="number" min="1" max="1000" step="1" value={draft.unitsPerPackage||''} placeholder="Ej. 24" onChange={e=>setPackageSize(Number(e.target.value))}/></label>
     </div><small className="muted">Ejemplos: caja de 12 botellas de 1,5 L o paquete de 24 botellas pequeñas de 33 cl.</small></div>
     <label className="field">Stock disponible ({draft.packageType??'cajas'})<input required type="number" min="0" max="1000000" step="1" value={stockPackages||''} placeholder="Ej. 5" onChange={e=>setPackageCount(Number(e.target.value))}/></label>
-    <div className="field"><span>Total calculado en botellas/unidades</span><strong className="stock-total-preview">{draft.stock.toLocaleString('es-ES')} unidades</strong><small className="muted">{stockPackages} {draft.packageType==='caja'?'cajas':(draft.packageType??'caja')+'s'} × {draft.unitsPerPackage||1} + {looseUnits} sueltas.</small></div>
+    <div className="field"><span>Total calculado en botellas/unidades</span><strong className="stock-total-preview">{draft.stock.toLocaleString('es-ES')} { ['Refrescos','Aguas','Cervezas','Vinos y Licores','Zumos y Néctares'].includes(draft.category) ? 'botellas/unidades' : 'unidades'}</strong><small className="muted">{stockPackages} {draft.packageType==='caja'?'cajas':(draft.packageType??'caja')+'s'} × {draft.unitsPerPackage||1} + {looseUnits} sueltas.</small></div>
     <label className="field">SKU / referencia<input value={draft.sku??''} onChange={e=>set('sku',e.target.value)}/></label>
     <label className="field">Código de barras<input value={draft.barcode} onChange={e=>set('barcode',e.target.value)}/></label>
     <label className="field">Observaciones<textarea rows={2} value={draft.notes??''} onChange={e=>set('notes',e.target.value)}/></label>
