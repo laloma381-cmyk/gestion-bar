@@ -405,3 +405,21 @@ body,.app-shell{background:#f8fafc;color:#0f172a}
 .catalog-controls{justify-content:flex-start;border-top:1px solid #f1f4f7;margin-top:12px;padding-top:12px}
 .catalog-stepper{display:flex;gap:6px;margin-left:auto}
 @media(max-width:520px){.catalog-controls{gap:8px}.catalog-stepper{margin-left:0}.catalog-price{margin-left:auto}.bottom-nav{grid-template-columns:repeat(6,minmax(0,1fr));padding-left:3px;padding-right:3px}.nav-item{font-size:9px}}
+
+
+/* Pedidos manuales: diseño táctil para móvil */
+.format-presets{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.format-presets .chip-button{min-height:40px;padding:8px 13px;border:1px solid var(--border,#d6dbe4);border-radius:999px;background:var(--surface,#fff);color:inherit;font-weight:700}
+.format-presets .chip-button.selected{background:var(--accent,#2563eb);border-color:var(--accent,#2563eb);color:#fff}
+.order-compose{padding:18px;margin:18px 0 28px;border:1px solid var(--border,#d6dbe4);border-radius:18px;background:var(--card,#fff)}
+.order-product-list,.saved-order-list{display:grid;gap:10px}
+.order-product-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px;border:1px solid var(--border,#d6dbe4);border-radius:13px;background:var(--surface,#fff)}
+.order-product-info{display:grid;gap:4px;min-width:0}
+.order-product-info small,.saved-order-head small{color:var(--muted,#687386);font-size:.82rem}
+.order-qty{display:grid;gap:4px;min-width:94px;font-size:.78rem;color:var(--muted,#687386)}
+.order-qty input{width:94px;min-height:42px;padding:8px;border:1px solid var(--border,#d6dbe4);border-radius:10px;font-size:1rem;color:inherit;background:var(--surface,#fff)}
+.saved-order-card{padding:16px;border:1px solid var(--border,#d6dbe4);border-radius:16px;background:var(--card,#fff);display:grid;gap:12px}
+.saved-order-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.saved-order-head>div{display:grid;gap:4px}
+.saved-order-items{display:grid;gap:6px;font-size:.9rem}
+@media(max-width:520px){.order-compose{padding:12px}.order-product-row{align-items:flex-start}.order-qty{min-width:82px}.order-qty input{width:82px}.saved-order-head{align-items:flex-start;flex-wrap:wrap}}
