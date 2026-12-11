@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Plus, Search, Minus, Pencil, Trash2, Package, X, Barcode } from 'lucide-react';
+import { Plus, Search, Minus, Pencil, Trash2, Package, X, Barcode, Camera, ImagePlus } from 'lucide-react';
 
 type Unit = 'ml' | 'cl' | 'dl' | 'L' | 'mg' | 'g' | 'kg' | 'ud';
 export type CatalogProduct = {
@@ -35,7 +35,7 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
  const [draft,setDraft]=useState<CatalogDraft>(empty()); const [stockPackages,setStockPackages]=useState(0); const [looseUnits,setLooseUnits]=useState(0); const [busy,setBusy]=useState(false); const [error,setError]=useState(''); const [lookupMessage,setLookupMessage]=useState(''); const [photoPreview,setPhotoPreview]=useState(''); const [visionBusy,setVisionBusy]=useState(false); const [photoError,setPhotoError]=useState('');
  const filtered=useMemo(()=>products.filter(p=>(category==='ALL'||p.category===category)&&`${p.name} ${p.brand??''} ${p.sku??''} ${p.category} ${p.formatLabel??''}`.toLowerCase().includes(search.toLowerCase())).sort((a,b)=>a.name.localeCompare(b.name,'es')),[products,category,search]);
  const categoriesShown=categories;
- const open=(product:CatalogProduct|null)=>{const next=product?{...empty(),...product}:empty();const packSize=Math.max(1,Number(next.unitsPerPackage)||1);setEditing(product);setDraft(next);setStockPackages(product?Math.floor(product.stock/packSize):0);setLooseUnits(product?product.stock%packSize:0);setError('');setLookupMessage('');};
+ const open=(product:CatalogProduct|null)=>{const next=product?{...empty(),...product}:empty();const packSize=Math.max(1,Number(next.unitsPerPackage)||1);setEditing(product);setDraft(next);setStockPackages(product?Math.floor(product.stock/packSize):0);setLooseUnits(product?product.stock%packSize:0);setError('');setLookupMessage('');setPhotoPreview('');setPhotoError('');};
  const setPackageCount=(value:number)=>{const count=Math.max(0,Math.floor(Number.isFinite(value)?value:0));const packSize=Math.max(1,Number(draft.unitsPerPackage)||1);setStockPackages(count);setDraft(old=>({...old,stock:count*packSize+looseUnits}));};
  const setPackageSize=(value:number)=>{const packSize=Math.max(1,Math.floor(Number.isFinite(value)?value:1));const total=draft.stock;const count=Math.floor(total/packSize);const remainder=total%packSize;setStockPackages(count);setLooseUnits(remainder);setDraft(old=>({...old,unitsPerPackage:packSize,stock:total}));};
  useEffect(()=>{
@@ -85,7 +85,7 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
    const packs=Math.max(0,Math.floor(Number(result.stockPackages)||0));
    const amount=result.volumeAmount===null||result.volumeAmount===undefined?undefined:Number(result.volumeAmount);
    setStockPackages(packs);setLooseUnits(0);
-   setDraft(old=>({...old,name:result.name?.trim()||old.name,category:categoryValue,volumeAmount:amount??old.volumeAmount,volumeUnit:result.volumeUnit||old.volumeUnit,formatLabel:result.formatLabel||old.formatLabel,packageType:result.packageType||old.packageType,unitsPerPackage:packSize,stock:packs*packSize,notes:[old.notes?.trim(),result.observations?.trim()].filter(Boolean).join(' · ')}));
+   setDraft(old=>({...old,name:result.name?.trim()||old.name,category:categoryValue,volumeAmount:amount??0,volumeUnit:result.volumeUnit||old.volumeUnit,formatLabel:result.formatLabel||old.formatLabel,packageType:result.packageType||old.packageType,unitsPerPackage:packSize,stock:packs*packSize,notes:[old.notes?.trim(),result.observations?.trim()].filter(Boolean).join(' · ')}));
    setLookupMessage('La IA ha reconocido la bebida. Revisa los datos y corrige lo que sea necesario antes de guardar.');
   }catch(error){setPhotoError(error instanceof Error?error.message:'No se pudo analizar la fotografía.');}
   finally{setVisionBusy(false);}
@@ -94,7 +94,7 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
   if(!draft.name.trim()||!draft.category.trim()||!Number.isFinite(draft.stock)||draft.stock<0||draft.minStock<0||draft.recommended<0||Number(draft.price)<0){setError('Revisa nombre, categoría, stock y precio.');return;}
   const amount=Number(draft.volumeAmount)||0; const unit=(draft.volumeUnit||'ud') as Unit;
   const normalized=mlValue(amount,unit);
-  const payload={...draft,name:draft.name.trim(),barcode:draft.barcode.trim(),brand:(draft.brand??'').trim(),category:draft.category.trim(),volumeAmount:amount,volumeUnit:unit,formatLabel:amount>0?volumeLabel(amount,unit):'Sin formato',normalizedMl:normalized,price:Number(draft.price)||0,sku:(draft.sku??'').trim(),notes:(draft.notes??'').trim()};
+  const payload={...draft,name:draft.name.trim(),barcode:draft.barcode.trim(),brand:(draft.brand??'').trim(),category:draft.category.trim(),volumeAmount:amount,volumeUnit:unit,formatLabel:amount>0?volumeLabel(amount,unit):(draft.formatLabel||'Sin formato'),normalizedMl:normalized,price:Number(draft.price)||0,sku:(draft.sku??'').trim(),notes:(draft.notes??'').trim()};
   setBusy(true);try{await onSave(payload,editing||null);setEditing(false);notify(editing?'Ficha actualizada.':'Producto añadido al almacén y catálogo.');}catch(reason){setError(reason instanceof Error?reason.message:'No se pudo guardar el producto.');}finally{setBusy(false);}
  };
  return <section>
@@ -116,8 +116,8 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
       <strong>Reconocer bebida con una foto</strong>
       <p className="muted small">Haz una foto de la botella o caja, o selecciónala de la galería. La IA rellenará la ficha para que puedas revisarla.</p>
       <div className="photo-ai-actions">
-       <label className="button button-primary"><Barcode size={17}/>Hacer foto<input type="file" accept="image/*" capture="environment" disabled={visionBusy} onChange={e=>{void analyzePhoto(e.target.files?.[0]);e.currentTarget.value='';}} hidden/></label>
-       <label className="button button-outline"><Plus size={17}/>Subir foto<input type="file" accept="image/jpeg,image/png,image/webp" disabled={visionBusy} onChange={e=>{void analyzePhoto(e.target.files?.[0]);e.currentTarget.value='';}} hidden/></label>
+       <label className="button button-primary"><Camera size={17}/>Hacer foto<input type="file" accept="image/*" capture="environment" disabled={visionBusy} onChange={e=>{void analyzePhoto(e.target.files?.[0]);e.currentTarget.value='';}} hidden/></label>
+       <label className="button button-outline"><ImagePlus size={17}/>Subir foto<input type="file" accept="image/jpeg,image/png,image/webp" disabled={visionBusy} onChange={e=>{void analyzePhoto(e.target.files?.[0]);e.currentTarget.value='';}} hidden/></label>
       </div>
       {photoPreview&&<img className="photo-ai-preview" src={photoPreview} alt="Foto seleccionada para reconocer la bebida"/>}
       {visionBusy&&<p className="notice notice-info">Analizando la foto con IA…</p>}
