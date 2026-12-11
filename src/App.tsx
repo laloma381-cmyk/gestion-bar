@@ -270,12 +270,11 @@ function Login() {
       <p className="eyebrow">GESTIÓN DIARIA</p><h1>CONTROL BAR</h1>
       <p className="muted">Almacén, eventos y tareas en un solo lugar.</p>
       {message && <div className={message.startsWith('Cuenta creada') ? 'notice notice-success' : 'notice notice-error'}>{message}</div>}
-      <div className="login-tabs" role="tablist" aria-label="Tipo de acceso">
-        <button type="button" className={mode === 'login' ? 'login-tab selected' : 'login-tab'} onClick={() => { setMode('login'); setMessage(''); }}>Iniciar sesión</button>
-        <button type="button" className={mode === 'register' ? 'login-tab selected' : 'login-tab'} onClick={() => { setMode('register'); setMessage(''); }}>Crear cuenta</button>
+      <div className="login-tabs" role="tablist" aria-label="Acceso al equipo">
+        <span className="login-tab selected">Acceso de empleados</span>
       </div>
       <form className="stack" onSubmit={submit}>
-        {mode === 'register' && <Field label="Nombre"><input required value={name} onChange={(e) => setName(e.target.value)} autoComplete="name"/></Field>}
+        {false && mode === 'register' && <Field label="Nombre"><input required value={name} onChange={(e) => setName(e.target.value)} autoComplete="name"/></Field>}
         <Field label="Correo electrónico"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email"/></Field>
         <Field label="Contraseña"><input required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === 'register' ? 'new-password' : 'current-password'}/></Field>
         <button className="button button-primary full" disabled={busy}>{busy ? 'Un momento…' : mode === 'register' ? 'Crear cuenta operativa' : 'Entrar'}</button>
@@ -352,7 +351,11 @@ function App() {
     const userRef = doc(db, 'users', current.uid);
     const existing = await getDoc(userRef);
     if (!existing.exists()) {
-      const role: Role = current.email.toLowerCase() === OWNER_EMAIL ? 'responsable' : 'camarero';
+      if (current.email.toLowerCase() !== OWNER_EMAIL) {
+        await signOut(auth);
+        throw new Error('Esta cuenta todavía no está habilitada. Pide al gestor total que cree tu acceso.');
+      }
+      const role: Role = 'responsable';
       const profile = { uid: current.uid, email: current.email, name: current.displayName || current.email.split('@')[0], role, active: true, createdAt: serverTimestamp() };
       const batch = writeBatch(db);
       batch.set(userRef, profile);
