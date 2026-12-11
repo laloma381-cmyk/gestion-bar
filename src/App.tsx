@@ -77,7 +77,7 @@ type InstallPrompt = Event & { prompt: () => Promise<void>; userChoice: Promise<
 
 function stamp(value?: { toDate?: () => Date } | string) {
   if (!value) return '—';
-  const date = typeof value === 'string' ? new Date(`${value}T00:00:00`) : value.toDate?.();
+  const date = typeof value === 'string' ? new Date(value) : value.toDate?.();
   return date ? date.toLocaleString('es-ES', { dateStyle: 'short', timeStyle: typeof value === 'string' ? undefined : 'short' }) : '—';
 }
 function explain(error: unknown) {
