@@ -1,22 +1,33 @@
 name: Publicar reglas de Firestore
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'firestore.rules'
+      - 'firebase.json'
+      - 'firebase-applet-config.json'
+      - '.github/workflows/deploy-firestore-rules.yml'
   workflow_dispatch:
 
 permissions:
   contents: read
-  id-token: write
+
+concurrency:
+  group: firestore-rules
+  cancel-in-progress: false
 
 jobs:
   deploy-rules:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Comprobar credenciales de Firebase
         env:
           FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
         run: |
           if [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
-            echo "::error::Falta el secreto FIREBASE_SERVICE_ACCOUNT. Añade la clave JSON de una cuenta de servicio de Google Cloud con permisos para publicar reglas de Firestore."
+            echo "::error::Falta el secreto FIREBASE_SERVICE_ACCOUNT. Añade el JSON de una cuenta de servicio con permisos para publicar reglas de Firestore."
             exit 1
           fi
 
@@ -34,13 +45,34 @@ jobs:
           credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
 
       - name: Instalar Firebase CLI
-        run: npm install --global firebase-tools
+        run: npm install --global firebase-tools@15.38.1
 
-      - name: Validar configuración
+      - name: Validar configuración de Firebase
         run: |
-          test -f firebase.json
-          test -f firestore.rules
-          node -e "const c=require('./firebase.json'); if (!Array.isArray(c.firestore) || !c.firestore.some(x => x.database && x.rules === 'firestore.rules')) process.exit(1)"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          const firebase = JSON.parse(fs.readFileSync('firebase.json', 'utf8'));
+          const app = JSON.parse(fs.readFileSync('firebase-applet-config.json', 'utf8'));
+          if (!Array.isArray(firebase.firestore) || firebase.firestore.length === 0) {
+            throw new Error('firebase.json debe declarar al menos una base de datos Firestore.');
+          }
+          if (!app.projectId || !app.firestoreDatabaseId) {
+            throw new Error('Falta projectId o firestoreDatabaseId en firebase-applet-config.json.');
+          }
+          const configured = firebase.firestore.find((entry) =>
+            entry.database === app.firestoreDatabaseId && entry.rules === 'firestore.rules'
+          );
+          if (!configured) {
+            throw new Error('La base de datos del cliente no coincide con firebase.json o no usa firestore.rules.');
+          }
+          if (!fs.existsSync('firestore.rules')) {
+            throw new Error('No existe firestore.rules.');
+          }
+          console.log('Proyecto:', app.projectId);
+          console.log('Base de datos:', app.firestoreDatabaseId);
+          console.log('Archivo de reglas validado.');
+          NODE
+          firebase --version
 
       - name: Publicar reglas de Firestore
         run: firebase deploy --only firestore:rules --project weighty-sphinx-zdrm3 --non-interactive
