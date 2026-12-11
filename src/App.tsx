@@ -160,19 +160,38 @@ function Modal({ title, children, onClose, wide = false }: { title: string; chil
 function Scanner({ onScan, onClose }: { onScan: (code: string) => void; onClose: () => void }) {
   const scanner = useRef<Html5Qrcode | null>(null);
   const [error, setError] = useState('');
+  const [readingPhoto, setReadingPhoto] = useState(false);
   useEffect(() => {
     const instance = new Html5Qrcode('barcode-scanner');
     scanner.current = instance;
-    instance.start({ facingMode: 'environment' }, { fps: 12, qrbox: { width: 250, height: 150 } },
+    instance.start({ facingMode: 'environment' }, { fps: 12, qrbox: { width: 280, height: 180 } },
       (value) => { onScan(value); void instance.stop().catch(() => undefined); },
       () => undefined,
     ).catch((reason: unknown) => setError(explain(reason)));
     return () => { if (instance.isScanning) void instance.stop().catch(() => undefined); };
   }, [onScan]);
+  const readPhoto = async (file?: File) => {
+    if (!file || !scanner.current) return;
+    setReadingPhoto(true); setError('');
+    try {
+      if (scanner.current.isScanning) await scanner.current.stop();
+      const code = await scanner.current.scanFile(file, true);
+      onScan(code);
+    } catch {
+      setError('No se ha podido leer el código de esa foto. Prueba con más luz, enfoca el código y evita reflejos.');
+      if (scanner.current && !scanner.current.isScanning) {
+        try { await scanner.current.start({ facingMode: 'environment' }, { fps: 12, qrbox: { width: 280, height: 180 } }, (value) => { onScan(value); void scanner.current?.stop().catch(() => undefined); }, () => undefined); } catch { /* La foto sigue disponible aunque la cámara no se reactive. */ }
+      }
+    } finally { setReadingPhoto(false); }
+  };
   return <Modal title="Escanear código de barras" onClose={onClose}>
     <div id="barcode-scanner" className="scanner-window"/>
-    {error && <p className="notice notice-error">{error}. Comprueba que has permitido el acceso a la cámara.</p>}
-    <p className="muted small">Apunta la cámara trasera al código del producto.</p>
+    {error && <p className="notice notice-error">{error}</p>}
+    <p className="muted small">Apunta la cámara trasera al código o selecciona una foto nítida del código de barras.</p>
+    <label className="button button-outline scanner-photo-button">
+      <Upload size={18}/>{readingPhoto ? 'Leyendo foto…' : 'Leer código desde una foto'}
+      <input type="file" accept="image/*" capture="environment" disabled={readingPhoto} onChange={(event) => void readPhoto(event.target.files?.[0])} hidden/>
+    </label>
   </Modal>;
 }
 
