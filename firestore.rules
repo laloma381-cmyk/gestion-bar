@@ -107,7 +107,7 @@ service cloud.firestore {
     }
 
     match /orders/{orderId} {
-      allow read: if activeUser();
+      allow read: if activeUser() && (isResponsable() || resource.data.createdBy == request.auth.uid);
       allow create: if activeUser()
         && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.status in ['draft', 'pending']
