@@ -850,7 +850,7 @@ function TasksPage({ tasks, staff, user, isResponsable, filter, setFilter, onNew
   tasks: BarTask[]; staff: Staff[]; user: User; isResponsable: boolean; filter: string; setFilter: (filter: string) => void;
   onNew: () => void; notify: (message: string) => void; onError: (error: unknown) => void;
 }) {
-  const shown = tasks.filter((task) => filter === 'pendientes' ? !task.completed : filter === 'completadas' ? task.completed : (task.assignee === user.uid || task.assignee === 'team') && !task.completed);
+  const shown = tasks.filter((task) => (isResponsable || task.assignee === user.uid || task.assignee === 'team') && (filter === 'pendientes' ? !task.completed : filter === 'completadas' ? task.completed : (task.assignee === user.uid || task.assignee === 'team') && !task.completed));
   const toggle = async (task: BarTask) => {
     if (task.completed && !isResponsable) return;
     const completionNotes = task.completed ? undefined : window.prompt('Observaciones de la tarea (opcional):');
