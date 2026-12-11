@@ -423,3 +423,13 @@ body,.app-shell{background:#f8fafc;color:#0f172a}
 .saved-order-head>div{display:grid;gap:4px}
 .saved-order-items{display:grid;gap:6px;font-size:.9rem}
 @media(max-width:520px){.order-compose{padding:12px}.order-product-row{align-items:flex-start}.order-qty{min-width:82px}.order-qty input{width:82px}.saved-order-head{align-items:flex-start;flex-wrap:wrap}}
+
+
+/* Campos numéricos táctiles: sin ceros precargados y con control horizontal */
+.catalog-card .field input[type="number"], .modal .field input[type="number"]{min-height:50px;font-size:17px;font-variant-numeric:tabular-nums;touch-action:pan-y}
+.order-qty{display:grid;gap:6px;min-width:150px;flex:0 0 170px;font-size:12px;color:#64748b}
+.order-qty-control{display:flex;align-items:center;gap:5px;width:100%}
+.order-qty-control input{flex:1;min-width:0;width:100%;height:48px;padding:8px 5px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;color:#0f172a;text-align:center;font-size:18px;font-weight:800;font-variant-numeric:tabular-nums}
+.order-qty-step{width:40px;height:44px;flex:0 0 40px;border:1px solid #cbd5e1;border-radius:10px;background:#f8fafc;color:#0f172a;font-size:23px;line-height:1;font-weight:700;display:grid;place-items:center}
+.order-qty-step:disabled{opacity:.35}
+@media(max-width:520px){.order-product-row{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}.order-qty{width:100%;min-width:0;flex:none}.order-qty-control{max-width:260px}.order-qty-control input{height:50px}}
