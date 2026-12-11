@@ -663,8 +663,23 @@ function ProductEditor({ product, initialCode, onClose, onSave }: {
     name: product?.name ?? '', barcode: product?.barcode ?? initialCode, photo: product?.photo ?? '',
     category: product?.category ?? '', unit: product?.unit ?? 'unidad', stock: product?.stock ?? 0,
     minStock: product?.minStock ?? 0, recommended: product?.recommended ?? 0, location: product?.location ?? 'Almacén', notes: product?.notes ?? '',
+    packageType: product?.packageType ?? 'caja', unitsPerPackage: product?.unitsPerPackage ?? 24,
   });
+  const [stockPackages, setStockPackages] = useState(Math.floor((product?.stock ?? 0) / Math.max(1, product?.unitsPerPackage ?? 24)));
+  const [looseUnits, setLooseUnits] = useState((product?.stock ?? 0) % Math.max(1, product?.unitsPerPackage ?? 24));
   const update = (key: keyof ProductDraft, value: string | number) => setDraft((current) => ({ ...current, [key]: value }));
+  const setPackageCount = (value: number) => {
+    const count = Math.max(0, Math.floor(Number.isFinite(value) ? value : 0));
+    setStockPackages(count);
+    setDraft((current) => ({ ...current, stock: count * Math.max(1, current.unitsPerPackage ?? 1) + looseUnits }));
+  };
+  const setPackageSize = (value: number) => {
+    const packSize = Math.max(1, Math.floor(Number.isFinite(value) ? value : 1));
+    const total = draft.stock;
+    setStockPackages(Math.floor(total / packSize));
+    setLooseUnits(total % packSize);
+    setDraft((current) => ({ ...current, unitsPerPackage: packSize, stock: total }));
+  };
   const image = async (file?: File) => {
     if (!file) return;
     if (!file.type.startsWith('image/')) { setError('Selecciona un archivo de imagen.'); return; }
@@ -688,7 +703,10 @@ function ProductEditor({ product, initialCode, onClose, onSave }: {
       <Field label="Código de barras"><input value={draft.barcode} onChange={(e) => update('barcode', e.target.value)} autoComplete="off"/></Field>
       <Field label="Categoría"><input value={draft.category} onChange={(e) => update('category', e.target.value)} placeholder="Cervezas, refrescos…"/></Field>
       <Field label="Unidad"><select value={draft.unit} onChange={(e) => update('unit', e.target.value)}>{units.map((unit) => <option key={unit}>{unit}</option>)}</select></Field>
-      <Field label="Stock disponible"><input required type="number" min="0" max="1000000" value={draft.stock} onChange={(e) => update('stock', Number(e.target.value))}/></Field>
+      <Field label="Tipo de envase"><select value={draft.packageType ?? 'caja'} onChange={(e) => update('packageType', e.target.value)}>{['caja','paquete','pack','bandeja','fardo','saco'].map((value) => <option key={value} value={value}>{value.charAt(0).toUpperCase()+value.slice(1)}</option>)}</select></Field>
+      <Field label={`Unidades por ${draft.packageType ?? 'caja'}`}><input required type="number" min="1" max="1000" step="1" value={draft.unitsPerPackage ?? 24} onChange={(e) => setPackageSize(Number(e.target.value))}/></Field>
+      <Field label={`Stock disponible (${draft.packageType ?? 'cajas'})`}><input required type="number" min="0" max="1000000" step="1" value={stockPackages || ''} placeholder="Ej. 5" onChange={(e) => setPackageCount(Number(e.target.value))}/></Field>
+      <div className="field"><span>Total calculado en botellas/unidades</span><strong className="stock-total-preview">{draft.stock.toLocaleString('es-ES')} unidades</strong><small className="muted">{stockPackages} {draft.packageType === 'caja' ? 'cajas' : (draft.packageType ?? 'caja')+'s'} × {draft.unitsPerPackage ?? 24} + {looseUnits} sueltas.</small></div>
       <Field label="Ubicación"><select value={draft.location} onChange={(e) => update('location', e.target.value)}>{locations.map((location) => <option key={location}>{location}</option>)}</select></Field>
       <Field label="Foto (opcional)"><input type="file" accept="image/*" capture="environment" onChange={(e) => void image(e.target.files?.[0])}/></Field>
       {draft.photo && <div className="photo-preview"><img src={draft.photo} alt="Vista previa"/><button type="button" className="button button-small button-outline" onClick={() => update('photo', '')}>Quitar foto</button></div>}
