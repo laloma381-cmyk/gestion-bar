@@ -120,6 +120,20 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    match /messages/{messageId} {
+      allow read: if activeUser() && (isResponsable() || resource.data.threadId == request.auth.uid || resource.data.threadId == 'team');
+      allow create: if activeUser()
+        && request.resource.data.senderId == request.auth.uid
+        && request.resource.data.senderEmail == request.auth.token.email
+        && request.resource.data.senderName is string
+        && request.resource.data.body is string
+        && request.resource.data.body.size() > 0 && request.resource.data.body.size() <= 2000
+        && request.resource.data.createdAt is timestamp
+        && ((isResponsable() && (request.resource.data.threadId == 'team' || request.resource.data.threadId is string))
+          || (!isResponsable() && request.resource.data.threadId == request.auth.uid && request.resource.data.recipientId == 'manager'));
+      allow update, delete: if false;
+    }
+
     match /events/{eventId} {
       allow read: if activeUser();
       allow create: if activeUser()
