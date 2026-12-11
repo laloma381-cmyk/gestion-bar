@@ -443,3 +443,10 @@ body,.app-shell{background:#f8fafc;color:#0f172a}
 .order-box-size input{text-align:center}
 .order-line-total{flex-basis:100%;font-size:12px;font-weight:700;color:#0f766e}
 @media(max-width:520px){.order-line-controls{display:grid;grid-template-columns:1fr 1fr;width:100%;gap:9px}.order-mode,.order-box-size{min-width:0;width:100%}.order-qty{grid-column:1/-1;width:100%;min-width:0}.order-qty-control{max-width:280px}.order-line-total{grid-column:1/-1}}
+
+
+/* Selector de medida y presentación por caja/paquete */
+.format-select-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;align-items:end}
+.format-select-row .field{min-width:0;margin:0}
+.format-select-row select,.format-select-row input{width:100%;min-height:48px;font-size:16px}
+@media(max-width:520px){.format-select-row{grid-template-columns:1fr 1fr;gap:8px}.format-select-row .field>span{font-size:12px}}
