@@ -579,7 +579,7 @@ function App() {
           <button className={`button ${filterLow ? 'button-warning' : 'button-outline'}`} onClick={() => setFilterLow(!filterLow)}><Filter size={17}/>Bajo mínimo{products.filter((p) => p.stock < p.minStock).length > 0 && <span className="count-badge">{products.filter((p) => p.stock < p.minStock).length}</span>}</button>
         </div>
         {products.length === 0 ? <Empty icon={<Package/>} title="Tu almacén está vacío" text="Registra el primer producto para empezar a controlar existencias." action={<button className="button button-primary" onClick={() => setProductDialog(null)}><Plus size={18}/>Añadir producto</button>}/> :
-          <div className="product-list">{products.filter((p) => (!filterLow || p.stock < p.minStock) && `${p.name} ${p.barcode} ${p.category}`.toLowerCase().includes(search.toLowerCase())).map((product) =>
+          <div className="product-list">{products.filter((p) => (!filterLow || p.stock < p.minStock) && `${p.name} ${p.brand ?? ''} ${p.barcode} ${p.category} ${p.formatLabel ?? ''}`.toLowerCase().includes(search.toLowerCase())).map((product) =>
             <ProductCard key={product.id} product={product} isResponsable={isResponsable} onChange={changeStock} onEdit={() => setProductDialog(product)} onDelete={async () => {
               if (window.confirm(`¿Eliminar ${product.name}? El historial de movimientos se conservará.`)) {
                 try { await deleteDoc(doc(db, 'products', product.id)); notify('Producto eliminado.'); } catch (error) { setGlobalError(explain(error)); }
@@ -642,8 +642,8 @@ function ProductCard({ product, isResponsable, onChange, onEdit, onDelete }: {
   const [exact, setExact] = useState(String(product.stock));
   return <article className="product-card">
     <div className="product-photo">{product.photo ? <img src={product.photo} alt=""/> : <Package size={23}/>}</div>
-    <div className="product-info"><div className="product-title"><h3>{product.name}</h3></div>
-      <p className="muted product-meta">{product.category || 'Sin categoría'} · {product.location} · {product.unit}{product.barcode && ` · ${product.barcode}`}</p>
+    <div className="product-info"><div className="product-title"><h3>{product.name}</h3>{product.brand && <span className="product-brand">{product.brand}</span>}</div>
+      <p className="muted product-meta">{product.category || 'Sin categoría'} · {product.location} · {product.formatLabel || product.unit}{product.barcode && ` · ${product.barcode}`}</p>
       {product.notes && <p className="product-notes">{product.notes}</p>}
       <div className="stock-row"><div className="stock-stat"><strong>{product.stock}</strong><span>{['Refrescos','Aguas','Cervezas','Vinos y Licores','Zumos y Néctares'].includes(product.category) ? 'botellas/unidades' : 'unidades'} disponibles</span>{(product.unitsPerPackage??0)>1&&<small className="muted tiny">{Math.floor(product.stock/(product.unitsPerPackage??1))} {product.packageType==='caja'?'cajas':(product.packageType??'paquete')+'s'} · {product.stock%(product.unitsPerPackage??1)} sueltas</small>}</div>
         <div className="stock-controls"><button className="stock-button" aria-label={`Restar ${product.name}`} disabled={product.stock <= 0} onClick={() => void onChange(product, -1)}><Minus size={19}/></button><button className="stock-button stock-plus" aria-label={`Sumar ${product.name}`} onClick={() => void onChange(product, 1)}><Plus size={19}/></button></div>
