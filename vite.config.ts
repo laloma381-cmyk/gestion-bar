@@ -13,9 +13,9 @@ export default defineConfig({
       includeAssets: ['icon.svg', 'apple-touch-icon.png'],
       manifest: {
         id: basePath,
-        name: 'CONTROL BAR',
-        short_name: 'CONTROL BAR',
-        description: 'Gestión de almacén, eventos y tareas de bar',
+        name: 'CONTROL RESTAURANTE',
+        short_name: 'CONTROL RESTAURANTE',
+        description: 'Gestión de almacén, equipo, mensajes, eventos y tareas de restaurante',
         start_url: basePath,
         scope: basePath,
         display: 'standalone',
