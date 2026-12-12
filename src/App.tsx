@@ -346,18 +346,16 @@ function App() {
     } else {
       const stored = existing.data();
       if (stored.active !== true) { await signOut(auth); throw new Error('Tu cuenta está desactivada. Contacta con la persona responsable.'); }
-      const role: Role = current.email.toLowerCase() === OWNER_EMAIL ? 'responsable' : 'camarero';
-      if (stored.role !== role) await setDoc(userRef, { role }, { merge: true });
+      // El rol autorizado se conserva desde Firestore. El inicio de sesión
+      // nunca intenta modificar permisos ni sincronizar roles desde el cliente.
       const directoryRef = doc(db, 'staff_directory', current.uid);
       const directorySnapshot = await getDoc(directoryRef);
       if (!directorySnapshot.exists()) {
         await setDoc(directoryRef, {
           uid: current.uid, email: current.email,
           name: stored.name || current.displayName || current.email.split('@')[0],
-          role, active: true, createdAt: serverTimestamp(),
+          role: stored.role, active: true, createdAt: serverTimestamp(),
         });
-      } else if (directorySnapshot.data().role !== role) {
-        await setDoc(directoryRef, { role }, { merge: true });
       }
     }
   };
