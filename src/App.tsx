@@ -4,6 +4,7 @@ import {
   getRedirectResult,
   GoogleAuthProvider,
   signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
   deleteUser,
@@ -39,7 +40,7 @@ import {
   Activity, AlertTriangle, Archive, Barcode, Beer, Check, CheckCircle2, ClipboardList,
   Download, FileDown, Filter, LayoutDashboard, LogOut, Minus, Package, Plus,
   Search, Send, MessageCircle, Settings, Shield, ShoppingCart, Trash2, Upload, UserPlus, Users, Wifi, WifiOff,
-  X,
+  X, Eye, EyeOff,
 } from 'lucide-react';
 import { auth, db, firebaseConfig } from './firebase';
 import CatalogPage from './CatalogPage';
@@ -138,13 +139,13 @@ function PWAInstallButton({ compact = false }: { compact?: boolean }) {
     <button className={compact ? 'icon-button' : 'button button-soft'} onClick={() => void install()} aria-label="Instalar aplicación">
       <Download size={18}/>{!compact && <span>{alreadyInstalled ? 'Aplicación instalada' : 'Instalar app'}</span>}
     </button>
-    {help && <Modal title={alreadyInstalled ? 'CONTROL BAR ya está instalada' : 'Instalar CONTROL BAR'} onClose={() => setHelp(false)}>
-      {alreadyInstalled ? <p>La aplicación ya está instalada en este dispositivo. Busca el icono de CONTROL BAR en la pantalla de inicio.</p>
+    {help && <Modal title={alreadyInstalled ? 'CONTROL RESTAURANTE ya está instalada' : 'Instalar CONTROL RESTAURANTE'} onClose={() => setHelp(false)}>
+      {alreadyInstalled ? <p>La aplicación ya está instalada en este dispositivo. Busca el icono de CONTROL RESTAURANTE en la pantalla de inicio.</p>
         : platform === 'ios'
           ? <ol className="steps"><li>Abre esta página en <b>Safari</b>.</li><li>Toca <b>Compartir</b>.</li><li>Elige <b>Añadir a pantalla de inicio</b> y confirma.</li></ol>
           : platform === 'android'
-            ? <ol className="steps"><li>Abre CONTROL BAR en <b>Google Chrome</b>.</li><li>Toca el menú de los tres puntos <b>⋮</b>.</li><li>Selecciona <b>Instalar aplicación</b> o <b>Añadir a pantalla de inicio</b>.</li><li>Confirma la instalación.</li></ol>
-            : <ol className="steps"><li>Abre esta página en Chrome o Edge.</li><li>Abre el menú del navegador.</li><li>Selecciona <b>Instalar CONTROL BAR</b> o <b>Instalar aplicación</b>.</li></ol>}
+            ? <ol className="steps"><li>Abre CONTROL RESTAURANTE en <b>Google Chrome</b>.</li><li>Toca el menú de los tres puntos <b>⋮</b>.</li><li>Selecciona <b>Instalar aplicación</b> o <b>Añadir a pantalla de inicio</b>.</li><li>Confirma la instalación.</li></ol>
+            : <ol className="steps"><li>Abre esta página en Chrome o Edge.</li><li>Abre el menú del navegador.</li><li>Selecciona <b>Instalar CONTROL RESTAURANTE</b> o <b>Instalar aplicación</b>.</li></ol>}
       <button className="button button-primary full" onClick={() => setHelp(false)}>Entendido</button>
     </Modal>}
   </>;
@@ -202,6 +203,9 @@ function Login() {
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [registerMode, setRegisterMode] = useState(false);
+  const [registerName, setRegisterName] = useState('');
   const resetPassword = async () => {
     if (!email.trim()) { setMessage('Escribe primero tu correo electrónico y vuelve a pulsar «He olvidado mi contraseña».'); return; }
     setBusy(true); setMessage('');
@@ -223,8 +227,16 @@ function Login() {
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setBusy(true); setMessage('');
-    try { await signInWithEmailAndPassword(auth, email.trim(), password); }
-    catch (error) { setMessage(explain(error)); } finally { setBusy(false); }
+    try {
+      if (registerMode) {
+        const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        await updateProfile(credential.user, { displayName: registerName.trim() || email.split('@')[0] });
+        await setDoc(doc(db, 'signup_requests', credential.user.uid), { uid: credential.user.uid, email: credential.user.email, name: registerName.trim() || email.split('@')[0], status: 'pending', createdAt: serverTimestamp() });
+        await sendEmailVerification(credential.user);
+        await signOut(auth); setRegisterMode(false);
+        setMessage('Solicitud enviada. Verifica tu correo. El gestor total revisará y aprobará tu acceso antes de que puedas entrar.');
+      } else await signInWithEmailAndPassword(auth, email.trim(), password);
+    } catch (error) { setMessage(explain(error)); } finally { setBusy(false); }
   };
   const google = async () => {
     setBusy(true); setMessage('');
@@ -249,16 +261,17 @@ function Login() {
   };
   return <main className="login-screen">
     <div className="login-card">
-      <div className="brand-mark login-mark">CB</div>
-      <p className="eyebrow">GESTIÓN DIARIA</p><h1>CONTROL BAR</h1>
+      <div className="brand-mark login-mark">CR</div>
+      <p className="eyebrow">GESTIÓN DIARIA</p><h1>CONTROL RESTAURANTE</h1>
       <p className="muted">Almacén, eventos y tareas en un solo lugar.</p>
       {message && <div className='notice notice-error'>{message}</div>}
-      <div className="login-tabs" role="tablist" aria-label="Acceso al equipo"><span className="login-tab selected">Acceso del equipo</span></div>
       <form className="stack" onSubmit={submit}>
-          <Field label="Correo electrónico"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email"/></Field>
-        <Field label="Contraseña"><input required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password"/></Field>
-        <button className="button button-primary full" disabled={busy}>{busy ? 'Un momento…' : 'Entrar'}</button>
+        {registerMode && <Field label="Nombre y apellidos"><input required value={registerName} onChange={(e) => setRegisterName(e.target.value)} autoComplete="name"/></Field>}
+        <Field label="Correo electrónico"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email"/></Field>
+        <Field label="Contraseña"><div className="password-field"><input required minLength={6} type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={registerMode ? 'new-password' : 'current-password'}/><button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}>{showPassword ? <EyeOff size={19}/> : <Eye size={19}/>}</button></div></Field>
+        <button className="button button-primary full" disabled={busy}>{busy ? 'Un momento…' : registerMode ? 'Enviar solicitud de acceso' : 'Entrar'}</button>
       </form>
+      <button type="button" className="text-button register-toggle" disabled={busy} onClick={() => {setRegisterMode((value) => !value);setMessage('');}}>{registerMode ? 'Volver al inicio de sesión' : 'Soy nuevo empleado · Solicitar acceso'}</button>
       <div className="stack auth-help-actions">
         <button type="button" className="text-button" disabled={busy} onClick={() => void resetPassword()}>He olvidado mi contraseña</button>
         <button type="button" className="text-button" disabled={busy} onClick={() => void resendVerification()}>Reenviar correo de verificación</button>
@@ -294,6 +307,7 @@ function App() {
   const [tasks, setTasks] = useState<BarTask[]>([]);
   const [directory, setDirectory] = useState<Staff[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [pendingRequests, setPendingRequests] = useState<any[]>([]);
   const [tab, setTab] = useState('inventory');
   const [toast, setToast] = useState('');
   const [globalError, setGlobalError] = useState('');
@@ -399,12 +413,13 @@ function App() {
     const movementQuery = isResponsable ? collection(db, 'movements') : query(collection(db, 'movements'), where('userId', '==', user.uid));
     unsubscribers.push(onSnapshot(movementQuery, (snapshot) => setMovements(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as Movement)).sort((a, b) => (b.createdAt?.toDate?.().getTime() ?? 0) - (a.createdAt?.toDate?.().getTime() ?? 0))), (error) => setGlobalError(explain(error))));
     unsubscribers.push(onSnapshot(collection(db, 'staff_directory'), (snapshot) => setDirectory(snapshot.docs.map((item) => ({ uid: item.id, ...item.data() } as Staff))), (error) => setGlobalError(explain(error))));
+    if (isTotalOwner) unsubscribers.push(onSnapshot(query(collection(db, 'signup_requests'), where('status', '==', 'pending')), (snapshot) => setPendingRequests(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))), (error) => setGlobalError(explain(error))));
     const messageQuery = isResponsable ? collection(db, 'messages') : query(collection(db, 'messages'), where('threadId', 'in', [user.uid, 'team']));
     unsubscribers.push(onSnapshot(messageQuery, (snapshot) => setMessages(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as ChatMessage)).sort((x, y) => (x.createdAt?.toDate?.().getTime() ?? 0) - (y.createdAt?.toDate?.().getTime() ?? 0))), (error) => setGlobalError(explain(error))));
     return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
   }, [user, isResponsable]);
 
-  if (booting) return <div className="loading-screen"><div className="spinner"/><span>Conectando con CONTROL BAR…</span></div>;
+  if (booting) return <div className="loading-screen"><div className="spinner"/><span>Conectando con CONTROL RESTAURANTE…</span></div>;
   if (!user) return <><Login/>{globalError && <div className="toast toast-error">{globalError}</div>}</>;
 
   const changeStock = async (product: Product, change: number, exact?: number) => {
@@ -502,6 +517,16 @@ function App() {
     } catch (error) { setGlobalError(explain(error)); }
   };
 
+  const approveSignup = async (request: any) => {
+    try {
+      const batch = writeBatch(db);
+      const profile = { uid: request.uid, email: request.email, name: request.name || request.email.split('@')[0], role: 'camarero', active: true, createdAt: serverTimestamp() };
+      batch.set(doc(db, 'users', request.uid), profile); batch.set(doc(db, 'staff_directory', request.uid), profile);
+      batch.update(doc(db, 'signup_requests', request.uid), { status: 'approved', reviewedAt: serverTimestamp(), reviewedBy: user.uid });
+      await batch.commit(); notify('Acceso aprobado. El empleado ya puede iniciar sesión tras verificar su correo.');
+    } catch (error) { setGlobalError(explain(error)); }
+  };
+
   const sendMessage = async (body: string, threadId: string) => {
     const clean = body.trim();
     if (!clean) return;
@@ -537,7 +562,7 @@ function App() {
     { id: 'order', label: 'Pedidos', icon: ShoppingCart },
     { id: 'events', label: 'Eventos', icon: Beer },
     { id: 'tasks', label: 'Tareas', icon: ClipboardList },
-    { id: 'chat', label: 'Mensajes', icon: MessageCircle },
+    { id: 'chat', label: 'Gestión', icon: MessageCircle },
     { id: 'activity', label: 'Panel', icon: isResponsable ? LayoutDashboard : Activity },
   ];
   const pendingTasks = tasks.filter((task) => !task.completed).length;
@@ -546,7 +571,7 @@ function App() {
 
   return <div className="app-shell">
     <header className="topbar">
-      <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setTab('inventory'); }}><span className="brand-mark small-mark">CB</span><span>CONTROL BAR</span></a>
+      <a className="brand" href="#" onClick={(event) => { event.preventDefault(); setTab('inventory'); }}><span className="brand-mark small-mark">CR</span><span>CONTROL RESTAURANTE</span></a>
       <div className="top-actions">
         <span className={`connection-chip ${online ? 'is-online' : 'is-offline'}`}>{online ? <Wifi size={14}/> : <WifiOff size={14}/>}<span>{online ? 'Conectado' : 'Sin conexión'}</span></span>
         <span className="user-chip"><span className="avatar">{(activeStaff?.name || activeStaff?.email || 'C').charAt(0).toUpperCase()}</span><span className="user-chip-name">{activeStaff?.name || activeStaff?.email}</span></span>
@@ -558,7 +583,7 @@ function App() {
     <div className="app-layout">
       <aside className="sidebar">
         <div className="sidebar-identity">
-          <div className="sidebar-brand"><span className="brand-mark small-mark">CB</span><div><b>CONTROL BAR</b><small>{isResponsable ? 'Gestión responsable' : 'Usuario operativo'}</small></div></div>
+          <div className="sidebar-brand"><span className="brand-mark small-mark">CR</span><div><b>CONTROL RESTAURANTE</b><small>{isResponsable ? 'Gestión responsable' : 'Usuario operativo'}</small></div></div>
           <div className="sidebar-user"><span className="avatar">{(activeStaff?.name || activeStaff?.email || 'C').charAt(0).toUpperCase()}</span><div><b>{activeStaff?.name || 'Equipo'}</b><small>{activeStaff?.email}</small></div></div>
         </div>
         <nav className="sidebar-nav" aria-label="Navegación">
@@ -611,7 +636,7 @@ function App() {
           </div></article>)}</div> : <Empty icon={<Beer/>} title="Todavía no hay eventos" text="Registra bodas, celebraciones y consumos especiales."/>}
       </section>}
       {tab === 'tasks' && <TasksPage tasks={tasks} staff={directory} user={user} isResponsable={isResponsable} filter={taskFilter} setFilter={setTaskFilter} onNew={() => setTaskDialog(true)} notify={notify} onError={(error) => setGlobalError(explain(error))}/>}
-      {tab === 'chat' && <ChatPage messages={messages} directory={directory} user={user} isResponsable={isResponsable} onSend={sendMessage} onError={(error) => setGlobalError(explain(error))}/>}
+      {tab === 'chat' && <ChatPage messages={messages} directory={directory} user={user} isResponsable={isResponsable} isTotalOwner={isTotalOwner} pendingRequests={pendingRequests} onApprove={approveSignup} onSend={sendMessage} onError={(error) => setGlobalError(explain(error))}/>}
       {tab === 'activity' && <ActivityPage isResponsable={isResponsable} isTotalOwner={isTotalOwner} user={user} products={products} movements={movements} directory={directory} movementFilter={movementFilter} setMovementFilter={setMovementFilter} onNotify={notify} onError={(error) => setGlobalError(explain(error))}/>}
       </main>
     </div>
@@ -881,17 +906,20 @@ function TaskEditor({ staff, currentUid, onClose, onSave }: { staff: Staff[]; cu
 }
 
 
-function ChatPage({ messages, directory, user, isResponsable, onSend, onError }: {
-  messages: ChatMessage[]; directory: Staff[]; user: User; isResponsable: boolean;
-  onSend: (body: string, threadId: string) => Promise<void>; onError: (error: unknown) => void;
+function ChatPage({ messages, directory, user, isResponsable, isTotalOwner, pendingRequests, onApprove, onSend, onError }: {
+  messages: ChatMessage[]; directory: Staff[]; user: User; isResponsable: boolean; isTotalOwner: boolean; pendingRequests: any[];
+  onApprove: (request: any) => Promise<void>; onSend: (body: string, threadId: string) => Promise<void>; onError: (error: unknown) => void;
 }) {
   const [thread, setThread] = useState(isResponsable ? 'team' : user.uid);
   const [body, setBody] = useState(''); const [sending, setSending] = useState(false);
   const visible = messages.filter((message) => isResponsable ? message.threadId === thread : message.threadId === user.uid || message.threadId === 'team');
   const selectedEmployee = directory.find((member) => member.uid === thread);
-  const emailHref = selectedEmployee ? `mailto:${selectedEmployee.email}?subject=${encodeURIComponent('Mensaje de CONTROL BAR')}&body=${encodeURIComponent(body)}` : '';
+  const emailHref = selectedEmployee ? `mailto:${selectedEmployee.email}?subject=${encodeURIComponent('Mensaje de CONTROL RESTAURANTE')}&body=${encodeURIComponent(body)}` : '';
   const submit = async (event: FormEvent) => { event.preventDefault(); if (!body.trim()) return; setSending(true); try { await onSend(body, thread); setBody(''); } catch (error) { onError(error); } finally { setSending(false); } };
-  return <section><PageHeading eyebrow="COMUNICACIÓN DEL EQUIPO" title="Mensajes" description={isResponsable ? 'Envía instrucciones a todo el equipo o habla en privado con cada empleado.' : 'Tu conversación privada con el gestor y los avisos generales del equipo.'}/>
+  return <section><PageHeading eyebrow="COMUNICACIÓN Y PERSONAL" title="Mensajes / Gestión" description={isResponsable ? 'Envía avisos a todo el equipo, abre chats privados y gestiona las altas.' : 'Tu conversación privada con el gestor y los avisos generales del equipo.'}/>
+    {isTotalOwner && <article className="panel-card access-requests"><div className="card-heading"><div><h2>Solicitudes de acceso pendientes</h2><p className="muted">Aprueba manualmente a cada nuevo empleado antes de que pueda entrar.</p></div><span className="request-count">{pendingRequests.length}</span></div>
+      {pendingRequests.length ? <div className="staff-list">{pendingRequests.map((request) => <div className="staff-row" key={request.id}><span className="avatar">{(request.name || request.email).charAt(0).toUpperCase()}</span><span className="staff-copy"><b>{request.name}</b><small>{request.email}</small></span><button className="button button-primary button-small" onClick={() => void onApprove(request)}>Aprobar acceso</button></div>)}</div> : <p className="muted small">No hay solicitudes pendientes.</p>}
+    </article>}
     {isResponsable && <div className="filter-tabs chat-threads"><button className={thread === 'team' ? 'filter-tab selected' : 'filter-tab'} onClick={() => setThread('team')}>Todo el equipo</button>{directory.filter((member) => member.active && member.uid !== user.uid).map((member) => <button key={member.uid} className={thread === member.uid ? 'filter-tab selected' : 'filter-tab'} onClick={() => setThread(member.uid)}>{member.name || member.email}</button>)}</div>}
     <div className="chat-window" aria-live="polite">{visible.length ? visible.map((message) => <article key={message.id} className={message.senderId === user.uid ? 'chat-bubble chat-mine' : 'chat-bubble'}><div className="chat-message-meta"><b>{message.senderName}</b><span>{stamp(message.createdAt)}</span></div><p>{message.body}</p></article>) : <Empty icon={<MessageCircle/>} title="Todavía no hay mensajes" text={isResponsable ? 'Escribe una orden o un aviso para iniciar la conversación.' : 'Aquí aparecerán los mensajes del gestor y los avisos del equipo.'}/>}</div>
     <form className="chat-compose" onSubmit={(event) => void submit(event)}><textarea rows={2} maxLength={2000} value={body} onChange={(event) => setBody(event.target.value)} placeholder={isResponsable ? (thread === 'team' ? 'Escribe una orden para todo el equipo…' : 'Escribe un mensaje privado…') : 'Escribe un mensaje al gestor…'}/><button className="button button-primary" disabled={sending || !body.trim()}><Send size={17}/>{sending ? 'Enviando…' : 'Enviar'}</button></form>
