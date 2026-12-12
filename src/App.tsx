@@ -381,6 +381,9 @@ function App() {
       void (async () => {
         try {
           await current.reload();
+          // Las cuentas recién registradas pueden enviar su solicitud sin entrar
+          // en la aplicación; no cerrar su sesión antes de que se guarde la solicitud.
+          if (!current.emailVerified) { setUser(null); setStaff(null); setBooting(false); return; }
           await bootstrap(current);
           setUser(auth.currentUser);
         } catch (error) {
