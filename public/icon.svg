@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
   <rect width="512" height="512" rx="112" fill="#0F172A"/>
-  <path d="M142 166h228v39H142zm20 67h188v151H162zm37 34v80h114v-80z" fill="#14B8A6"/>
-  <path d="M198 124h116v33H198z" fill="#F8FAFC"/>
-  <circle cx="256" cy="315" r="28" fill="#F8FAFC"/>
+  <rect x="34" y="34" width="444" height="444" rx="88" fill="none" stroke="#14B8A6" stroke-width="14"/>
+  <text x="256" y="326" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="190" font-weight="800" letter-spacing="-12" fill="#F8FAFC">CR</text>
+  <path d="M142 376h228" stroke="#14B8A6" stroke-width="16" stroke-linecap="round"/>
 </svg>
