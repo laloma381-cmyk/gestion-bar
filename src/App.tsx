@@ -315,6 +315,7 @@ function App() {
   const [directory, setDirectory] = useState<Staff[]>([]);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [pendingRequests, setPendingRequests] = useState<any[]>([]);
+  const seenSignupRequestIds = useRef<Set<string>>(new Set());
   const [tab, setTab] = useState('inventory');
   const [toast, setToast] = useState('');
   const [globalError, setGlobalError] = useState('');
@@ -425,15 +426,13 @@ function App() {
     unsubscribers.push(onSnapshot(collection(db, 'staff_directory'), (snapshot) => setDirectory(snapshot.docs.map((item) => ({ uid: item.id, ...item.data() } as Staff))), (error) => setGlobalError(explain(error))));
     if (isTotalOwner) unsubscribers.push(onSnapshot(query(collection(db, 'signup_requests'), where('status', '==', 'pending')), (snapshot) => {
       const next = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
-      setPendingRequests((previous) => {
-        const previousIds = new Set(previous.map((request) => request.id));
-        const newlyArrived = next.filter((request) => !previousIds.has(request.id));
-        if (newlyArrived.length) {
-          setToast(newlyArrived.length === 1 ? 'Nueva solicitud de acceso pendiente.' : `${newlyArrived.length} nuevas solicitudes de acceso pendientes.`);
-          window.setTimeout(() => setToast(''), 4500);
-        }
-        return next;
-      });
+      const newlyArrived = next.filter((request) => !seenSignupRequestIds.current.has(request.id));
+      seenSignupRequestIds.current = new Set(next.map((request) => request.id));
+      if (newlyArrived.length) {
+        setToast(newlyArrived.length === 1 ? 'Nueva solicitud de acceso pendiente.' : `${newlyArrived.length} nuevas solicitudes de acceso pendientes.`);
+        window.setTimeout(() => setToast(''), 4500);
+      }
+      setPendingRequests(next);
     }, (error) => setGlobalError(explain(error))));
     const messageQuery = isResponsable ? collection(db, 'messages') : query(collection(db, 'messages'), where('threadId', 'in', [user.uid, 'team']));
     unsubscribers.push(onSnapshot(messageQuery, (snapshot) => setMessages(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as ChatMessage)).sort((x, y) => (x.createdAt?.toDate?.().getTime() ?? 0) - (y.createdAt?.toDate?.().getTime() ?? 0))), (error) => setGlobalError(explain(error))));
