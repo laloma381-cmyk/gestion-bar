@@ -23,7 +23,7 @@ type Props = {
   onBarcodeHandled: () => void;
 };
 const categories = ['Cerveza','Refrescos','Agua','Vino Tinto','Vino Blanco','Tinto de Verano','Whisky Primera Marca','whisky','Ginebra Primera Marca','Ginebra','Ron Primera Marca','Ron','Varios'];
-const VISION_API_URL = 'https://control-bar-vision.laloma729.workers.dev'; // La clave Gemini se guarda como secreto en Cloudflare.
+const BEVERAGE_API_URL = 'https://shy-credit-c99fescaner-bebidas-bar.laloma381.workers.dev/';
 const units: Unit[] = ['cl','dl','L','ml','mg','g','kg','ud'];
 const unitNames: Record<Unit,string> = {cl:'centilitros (cl)',dl:'decilitros (dl)',L:'litros (L)',ml:'mililitros (ml)',mg:'miligramos (mg)',g:'gramos (g)',kg:'kilogramos (kg)',ud:'unidades (ud)'};
 const volumeLabel = (amount: number, unit: Unit) => `${new Intl.NumberFormat('es-ES',{maximumFractionDigits:3}).format(amount)} ${unit}`;
@@ -38,55 +38,83 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
  const open=(product:CatalogProduct|null)=>{const next=product?{...empty(),...product}:empty();const packSize=Math.max(1,Number(next.unitsPerPackage)||1);setEditing(product);setDraft(next);setPackageSizeText(Number(next.unitsPerPackage)>0?String(next.unitsPerPackage):'');setStockPackages(product?Math.floor(product.stock/packSize):0);setLooseUnits(product?product.stock%packSize:0);setError('');setLookupMessage('');setPhotoPreview('');setPhotoError('');};
  const setPackageCount=(value:number)=>{const count=Math.max(0,Math.floor(Number.isFinite(value)?value:0));setStockPackages(count);const packSize=Number(packageSizeText);if(Number.isFinite(packSize)&&packSize>0)setDraft(old=>({...old,stock:count*packSize+looseUnits}));};
  const setPackageSize=(raw:string)=>{setPackageSizeText(raw);if(raw.trim()===''){setDraft(old=>({...old,unitsPerPackage:undefined}));return;}const parsed=Number(raw);if(!Number.isFinite(parsed)||parsed<1||parsed>1000){setDraft(old=>({...old,unitsPerPackage:undefined}));return;}const packSize=Math.floor(parsed);const total=Math.max(0,Number(draft.stock)||0);const count=Math.floor(total/packSize);const remainder=total%packSize;setStockPackages(count);setLooseUnits(remainder);setDraft(old=>({...old,unitsPerPackage:packSize,stock:total}));};
+
  useEffect(()=>{
   if(!scannedBarcode) return;
   const code=scannedBarcode.trim();
   const existing=products.find(p=>(p.barcode||'').trim()===code);
-  if(existing){const next={...empty(),...existing};const packSize=Math.max(1,Number(next.unitsPerPackage)||1);setPackageSizeText(Number(next.unitsPerPackage)>0?String(next.unitsPerPackage):'');setCategory('ALL');setSearch(existing.name);setEditing(existing);setDraft(next);setStockPackages(Math.floor(existing.stock/packSize));setLooseUnits(existing.stock%packSize);setLookupMessage('Código reconocido: ficha encontrada en tu catálogo.');notify(`Encontrado: ${existing.name}.`);onBarcodeHandled();return;}
-  setEditing(null);setDraft({...empty(),barcode:code});setPackageSizeText('');setStockPackages(0);setLooseUnits(0);setError('');setLookupMessage('Código leído. Buscando información del producto…');
+  if(existing){
+   const next={...empty(),...existing};const packSize=Math.max(1,Number(next.unitsPerPackage)||1);
+   setPackageSizeText(Number(next.unitsPerPackage)>0?String(next.unitsPerPackage):'');
+   setCategory('ALL');setSearch(existing.name);setEditing(existing);setDraft(next);
+   setStockPackages(Math.floor(existing.stock/packSize));setLooseUnits(existing.stock%packSize);
+  }else{
+   setEditing(null);setDraft({...empty(),barcode:code});setPackageSizeText('');setStockPackages(0);setLooseUnits(0);
+  }
+  setError('');setLookupMessage('Analizando bebida…');
+  let active=true;
   const lookup=async()=>{
    try{
-    const response=await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json`);
-    if(!response.ok) throw new Error('No se pudo consultar la base de productos.');
-    const data=await response.json() as {status?:number;product?:{product_name_es?:string;product_name?:string;brands?:string;categories?:string;quantity?:string;categories_tags?:string[]}};
-    const p=data.product;
-    if(data.status===1&&p){
-     const name=(p.product_name_es||p.product_name||'').trim();
-     const brand=(p.brands||'').split(',')[0].trim();
-     const qty=(p.quantity||'').match(/(\d+(?:[.,]\d+)?)\s*(ml|cl|dl|l|g|kg)\b/i);
-     const amount=qty?Number(qty[1].replace(',','.')):33;
-     const rawUnit=qty?qty[2].toLowerCase():'cl';
-     const volumeUnit=(rawUnit==='l'?'L':rawUnit) as Unit;
-     const categoryText=`${p.categories||''} ${(p.categories_tags||[]).join(' ')}`.toLowerCase();
-     const categoryName=categoryText.includes('water')||categoryText.includes('agua')?'Agua':categoryText.includes('beer')||categoryText.includes('cerveza')?'Cerveza':categoryText.includes('wine')||categoryText.includes('vino')?'Vino Tinto':categoryText.includes('gin')||categoryText.includes('ginebra')?'Ginebra':categoryText.includes('rum')||categoryText.includes('ron')?'Ron':categoryText.includes('whisky')||categoryText.includes('whiskey')?'whisky':categoryText.includes('vermouth')||categoryText.includes('sangria')?'Tinto de Verano':'Refrescos';
-     setDraft(old=>({...old,name:name||old.name,brand:brand||old.brand,category:categoryName,volumeAmount:amount,volumeUnit,formatLabel:qty?`${amount} ${volumeUnit}`:old.formatLabel,normalizedMl:mlValue(amount,volumeUnit)}));
-     setLookupMessage(name?`Producto localizado en Open Food Facts: ${name}. Comprueba los datos y guarda.`:'Código localizado. Completa el nombre y revisa el formato.');
-    } else setLookupMessage('El código no aparece en la base externa. Puedes registrar el producto manualmente; el código ya está rellenado.');
-   }catch{setLookupMessage('No se pudo consultar la base externa. Puedes registrar el producto manualmente; el código ya está rellenado.');}
-   finally{onBarcodeHandled();}
+    const response=await fetch(BEVERAGE_API_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({codigo:code})});
+    const result=await response.json() as {ok?:boolean;producto?:{nombre?:string;marca?:string;categoria?:string;formato?:string};error?:string};
+    if(!response.ok||result.ok!==true||!result.producto)throw new Error(result.error||'La API no ha podido reconocer este código.');
+    if(!active)return;
+    const product=result.producto;
+    const categoryText=(product.categoria||'').trim();
+    const categoryKey=categoryText.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
+    const aliases:Record<string,string>={cervezas:'Cerveza',beer:'Cerveza',beers:'Cerveza',aguas:'Agua',water:'Agua',waters:'Agua',refresco:'Refrescos',softdrinks:'Refrescos',sodas:'Refrescos',vino:'Vino Tinto',wine:'Vino Tinto',whiskey:'whisky',whiskies:'whisky',gins:'Ginebra',gin:'Ginebra',rums:'Ron',rum:'Ron'};
+    const matchedCategory=categories.find(value=>value.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase()===categoryKey);
+    const categoryName=matchedCategory||aliases[categoryKey]||categories.find(value=>value.toLowerCase()===categoryText.toLowerCase())||'Varios';
+    const format=(product.formato||'').trim();
+    const match=format.match(/(\\d+(?:[.,]\\d+)?)\\s*(ml|cl|dl|l)\\b/i);
+    const amount=match?Number(match[1].replace(',','.')):undefined;
+    const rawUnit=match?.[2].toLowerCase();
+    const volumeUnit=(rawUnit==='l'?'L':rawUnit) as Unit|undefined;
+    setDraft(old=>({...old,barcode:code,name:product.nombre?.trim()||old.name,brand:product.marca?.trim()||old.brand,category:categoryName,volumeAmount:amount??old.volumeAmount,volumeUnit:volumeUnit??old.volumeUnit,formatLabel:format||old.formatLabel,normalizedMl:amount!==undefined&&volumeUnit?mlValue(amount,volumeUnit):old.normalizedMl}));
+    setLookupMessage(existing?'Bebida reconocida. Se han actualizado los datos de la ficha existente; revisa y guarda.':'Bebida reconocida. Revisa los datos, ajusta el stock y guarda en el inventario.');
+    notify(`Bebida reconocida: ${product.nombre||code}.`);
+   }catch(reason){
+    if(!active)return;
+    setLookupMessage(reason instanceof Error?`No se pudo reconocer automáticamente: ${reason.message} Puedes completar la ficha manualmente.`:'No se pudo reconocer automáticamente. Completa la ficha manualmente.');
+   }finally{if(active)onBarcodeHandled();}
   };
   void lookup();
+  return()=>{active=false;};
  },[scannedBarcode]);
  const set=(key:keyof CatalogDraft,value:string|number)=>setDraft(old=>({...old,[key]:value}));
+
  const analyzePhoto=async(file?:File)=>{
   if(!file)return;
   setPhotoError('');
-  if(!['image/jpeg','image/png','image/webp'].includes(file.type)){setPhotoError('Usa una imagen JPG, PNG o WebP.');return;}
-  if(file.size>8*1024*1024){setPhotoError('La foto debe ocupar menos de 8 MB.');return;}
-  setVisionBusy(true);
+  if(!file.type.startsWith('image/')){setPhotoError('Selecciona una fotografía válida.');return;}
+  setVisionBusy(true);setLookupMessage('Analizando bebida…');
   try{
-   const dataUrl=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(new Error('No se pudo leer la foto.'));reader.readAsDataURL(file);});
+   const bitmap=await createImageBitmap(file);
+   const scale=Math.min(1,800/Math.max(bitmap.width,bitmap.height));
+   const canvas=document.createElement('canvas');
+   canvas.width=Math.max(1,Math.round(bitmap.width*scale));canvas.height=Math.max(1,Math.round(bitmap.height*scale));
+   const context=canvas.getContext('2d');
+   if(!context)throw new Error('No se ha podido preparar la fotografía.');
+   context.drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();
+   const dataUrl=canvas.toDataURL('image/jpeg',0.78);
+   const base64=dataUrl.slice(dataUrl.indexOf(',')+1);
    setPhotoPreview(dataUrl);
-   const response=await fetch(VISION_API_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mimeType:file.type,imageBase64:dataUrl.split(',')[1]||''})});
-   const result=await response.json() as {name?:string;category?:string;formatLabel?:string;volumeAmount?:number|null;volumeUnit?:Unit;packageType?:CatalogDraft['packageType'];unitsPerPackage?:number;stockPackages?:number;observations?:string;error?:string};
-   if(!response.ok)throw new Error(result.error||'No se pudo analizar la fotografía.');
-   const categoryValue=categories.includes(result.category||'')?result.category!:'Varios';
-   const parsedPackSize=Number(result.unitsPerPackage);const packSize=Number.isFinite(parsedPackSize)&&parsedPackSize>=1&&parsedPackSize<=1000?Math.floor(parsedPackSize):0;
-   const packs=Math.max(0,Math.floor(Number(result.stockPackages)||0));
-   const amount=result.volumeAmount===null||result.volumeAmount===undefined?undefined:Number(result.volumeAmount);
-   setStockPackages(packs);setLooseUnits(0);setPackageSizeText(packSize?String(packSize):'');
-   setDraft(old=>({...old,name:result.name?.trim()||old.name,category:categoryValue,volumeAmount:amount??0,volumeUnit:result.volumeUnit||old.volumeUnit,formatLabel:result.formatLabel||old.formatLabel,packageType:result.packageType||old.packageType,unitsPerPackage:packSize||undefined,stock:packSize?packs*packSize:old.stock,notes:[old.notes?.trim(),result.observations?.trim()].filter(Boolean).join(' · ')}));
-   setLookupMessage('La IA ha reconocido la bebida. Revisa los datos y corrige lo que sea necesario antes de guardar.');
+   const response=await fetch(BEVERAGE_API_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({imagen:base64})});
+   const result=await response.json() as {ok?:boolean;producto?:{nombre?:string;marca?:string;categoria?:string;formato?:string};error?:string};
+   if(!response.ok||result.ok!==true||!result.producto)throw new Error(result.error||'La API no ha podido reconocer la fotografía.');
+   const product=result.producto;
+   const categoryText=(product.categoria||'').trim();
+   const categoryKey=categoryText.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase();
+   const aliases:Record<string,string>={cervezas:'Cerveza',beer:'Cerveza',beers:'Cerveza',aguas:'Agua',water:'Agua',waters:'Agua',refresco:'Refrescos',softdrinks:'Refrescos',sodas:'Refrescos',vino:'Vino Tinto',wine:'Vino Tinto',whiskey:'whisky',whiskies:'whisky',gins:'Ginebra',gin:'Ginebra',rums:'Ron',rum:'Ron'};
+   const matchedCategory=categories.find(value=>value.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase()===categoryKey);
+   const categoryValue=matchedCategory||aliases[categoryKey]||'Varios';
+   const format=(product.formato||'').trim();
+   const match=format.match(/(\\d+(?:[.,]\\d+)?)\\s*(ml|cl|dl|l)\\b/i);
+   const amount=match?Number(match[1].replace(',','.')):undefined;
+   const rawUnit=match?.[2].toLowerCase();
+   const volumeUnit=(rawUnit==='l'?'L':rawUnit) as Unit|undefined;
+   setDraft(old=>({...old,name:product.nombre?.trim()||old.name,brand:product.marca?.trim()||old.brand,category:categoryValue,volumeAmount:amount??old.volumeAmount,volumeUnit:volumeUnit??old.volumeUnit,formatLabel:format||old.formatLabel,normalizedMl:amount!==undefined&&volumeUnit?mlValue(amount,volumeUnit):old.normalizedMl}));
+   setLookupMessage('Bebida reconocida mediante fotografía. Revisa los cuatro datos, ajusta la cantidad y guarda en el inventario.');
   }catch(error){setPhotoError(error instanceof Error?error.message:'No se pudo analizar la fotografía.');}
   finally{setVisionBusy(false);}
  };
@@ -120,14 +148,15 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
   {editing!==false&&<div className="modal-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)setEditing(false);}}><section className="modal modal-wide" role="dialog" aria-modal="true" aria-label="Ficha de producto"><header className="modal-head"><h2>{editing?'Editar producto':'Nuevo producto'}</h2><button className="icon-button" onClick={()=>setEditing(false)} aria-label="Cerrar"><X/></button></header>
    <form className="form-grid" onSubmit={submit}>
     <div className="form-full photo-ai-panel">
-      <strong>Reconocer bebida con una foto</strong>
-      <p className="muted small">Haz una foto de la botella o caja, o selecciónala de la galería. La IA rellenará la ficha para que puedas revisarla.</p>
+      <strong>Escáner inteligente de bebidas</strong>
+      <p className="muted small">Lee el código de barras en directo o fotografía la botella/etiqueta. Se enviarán los datos a tu API y podrás revisar la ficha antes de guardarla.</p>
       <div className="photo-ai-actions">
+       <button type="button" className="button button-outline" disabled={visionBusy} onClick={onStartScan}><Barcode size={17}/>Leer código en directo</button>
        <label className="button button-primary"><Camera size={17}/>Hacer foto<input type="file" accept="image/*" capture="environment" disabled={visionBusy} onChange={e=>{void analyzePhoto(e.target.files?.[0]);e.currentTarget.value='';}} hidden/></label>
-       <label className="button button-outline"><ImagePlus size={17}/>Subir foto<input type="file" accept="image/jpeg,image/png,image/webp" disabled={visionBusy} onChange={e=>{void analyzePhoto(e.target.files?.[0]);e.currentTarget.value='';}} hidden/></label>
+       <label className="button button-outline"><ImagePlus size={17}/>Subir foto<input type="file" accept="image/*" disabled={visionBusy} onChange={e=>{void analyzePhoto(e.target.files?.[0]);e.currentTarget.value='';}} hidden/></label>
       </div>
       {photoPreview&&<img className="photo-ai-preview" src={photoPreview} alt="Foto seleccionada para reconocer la bebida"/>}
-      {visionBusy&&<p className="notice notice-info">Analizando la foto con IA…</p>}
+      {visionBusy&&<p className="notice notice-info">Analizando bebida…</p>}
       {photoError&&<p className="notice notice-error">{photoError}</p>}
     </div>
     {lookupMessage&&<div className="notice notice-info form-full">{lookupMessage}</div>}{error&&<div className="notice notice-error form-full">{error}</div>}
