@@ -326,6 +326,20 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Solicitudes de acceso: el usuario autenticado solo crea su propia solicitud pendiente.
+    match /signup_requests/{uid} {
+      allow create: if signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['uid', 'email', 'name', 'status', 'createdAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.email is string && request.resource.data.email.lower() == request.auth.token.email.lower()
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.status == 'pending' && request.resource.data.createdAt == request.time;
+      allow get, list: if isTotalOwner();
+      allow update: if isTotalOwner() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedAt', 'reviewedBy'])
+        && request.resource.data.status == 'approved' && request.resource.data.reviewedBy == request.auth.uid && request.resource.data.reviewedAt == request.time;
+      allow delete: if false;
+    }
+
     // Eventos.
     match /events/{eventId} {
       allow get, list: if activeUser();
