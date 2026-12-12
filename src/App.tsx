@@ -423,7 +423,18 @@ function App() {
     const movementQuery = isResponsable ? collection(db, 'movements') : query(collection(db, 'movements'), where('userId', '==', user.uid));
     unsubscribers.push(onSnapshot(movementQuery, (snapshot) => setMovements(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as Movement)).sort((a, b) => (b.createdAt?.toDate?.().getTime() ?? 0) - (a.createdAt?.toDate?.().getTime() ?? 0))), (error) => setGlobalError(explain(error))));
     unsubscribers.push(onSnapshot(collection(db, 'staff_directory'), (snapshot) => setDirectory(snapshot.docs.map((item) => ({ uid: item.id, ...item.data() } as Staff))), (error) => setGlobalError(explain(error))));
-    if (isTotalOwner) unsubscribers.push(onSnapshot(query(collection(db, 'signup_requests'), where('status', '==', 'pending')), (snapshot) => setPendingRequests(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }))), (error) => setGlobalError(explain(error))));
+    if (isTotalOwner) unsubscribers.push(onSnapshot(query(collection(db, 'signup_requests'), where('status', '==', 'pending')), (snapshot) => {
+      const next = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
+      setPendingRequests((previous) => {
+        const previousIds = new Set(previous.map((request) => request.id));
+        const newlyArrived = next.filter((request) => !previousIds.has(request.id));
+        if (newlyArrived.length) {
+          setToast(newlyArrived.length === 1 ? 'Nueva solicitud de acceso pendiente.' : `${newlyArrived.length} nuevas solicitudes de acceso pendientes.`);
+          window.setTimeout(() => setToast(''), 4500);
+        }
+        return next;
+      });
+    }, (error) => setGlobalError(explain(error))));
     const messageQuery = isResponsable ? collection(db, 'messages') : query(collection(db, 'messages'), where('threadId', 'in', [user.uid, 'team']));
     unsubscribers.push(onSnapshot(messageQuery, (snapshot) => setMessages(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as ChatMessage)).sort((x, y) => (x.createdAt?.toDate?.().getTime() ?? 0) - (y.createdAt?.toDate?.().getTime() ?? 0))), (error) => setGlobalError(explain(error))));
     return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
@@ -525,6 +536,27 @@ function App() {
       await setDoc(doc(collection(db, 'tasks')), { ...data, completed: false, createdBy: user.uid, createdAt: serverTimestamp() });
       setTaskDialog(false); notify('Tarea asignada.');
     } catch (error) { setGlobalError(explain(error)); }
+  };
+
+  const createStaffFromChat = async (data: { name: string; email: string; password: string }) => {
+    const secondary = initializeApp(firebaseConfig, `staff-chat-${Date.now()}`);
+    const secondaryAuth = getSecondaryAuth(secondary);
+    try {
+      const credential = await createSecondaryUser(secondaryAuth, data.email.trim(), data.password);
+      if (data.name.trim()) await updateProfile(credential.user, { displayName: data.name.trim() });
+      await sendSecondaryVerification(credential.user);
+      const profile = { uid: credential.user.uid, email: credential.user.email!, name: data.name.trim() || data.email.split('@')[0], role: 'camarero', active: true, createdAt: serverTimestamp() };
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'users', profile.uid), profile);
+      batch.set(doc(db, 'staff_directory', profile.uid), profile);
+      await batch.commit();
+      await signOutSecondary(secondaryAuth);
+      await deleteApp(secondary);
+      notify(`Empleado ${profile.name} creado. Ya puedes abrir su chat privado.`);
+    } catch (error) {
+      try { await signOutSecondary(secondaryAuth); await deleteApp(secondary); } catch { /* limpieza de la instancia secundaria */ }
+      throw error;
+    }
   };
 
   const approveSignup = async (request: any) => {
@@ -646,7 +678,7 @@ function App() {
           </div></article>)}</div> : <Empty icon={<Beer/>} title="Todavía no hay eventos" text="Registra bodas, celebraciones y consumos especiales."/>}
       </section>}
       {tab === 'tasks' && <TasksPage tasks={tasks} staff={directory} user={user} isResponsable={isResponsable} filter={taskFilter} setFilter={setTaskFilter} onNew={() => setTaskDialog(true)} notify={notify} onError={(error) => setGlobalError(explain(error))}/>}
-      {tab === 'chat' && <ChatPage messages={messages} directory={directory} user={user} isResponsable={isResponsable} isTotalOwner={isTotalOwner} pendingRequests={pendingRequests} onApprove={approveSignup} onSend={sendMessage} onError={(error) => setGlobalError(explain(error))}/>}
+      {tab === 'chat' && <ChatPage messages={messages} directory={directory} user={user} isResponsable={isResponsable} isTotalOwner={isTotalOwner} pendingRequests={pendingRequests} onApprove={approveSignup} onCreateStaff={createStaffFromChat} onSend={sendMessage} onError={(error) => setGlobalError(explain(error))}/>}
       {tab === 'activity' && <ActivityPage isResponsable={isResponsable} isTotalOwner={isTotalOwner} user={user} products={products} movements={movements} directory={directory} movementFilter={movementFilter} setMovementFilter={setMovementFilter} onNotify={notify} onError={(error) => setGlobalError(explain(error))}/>}
       </main>
     </div>
@@ -916,24 +948,28 @@ function TaskEditor({ staff, currentUid, onClose, onSave }: { staff: Staff[]; cu
 }
 
 
-function ChatPage({ messages, directory, user, isResponsable, isTotalOwner, pendingRequests, onApprove, onSend, onError }: {
+function ChatPage({ messages, directory, user, isResponsable, isTotalOwner, pendingRequests, onApprove, onCreateStaff, onSend, onError }: {
   messages: ChatMessage[]; directory: Staff[]; user: User; isResponsable: boolean; isTotalOwner: boolean; pendingRequests: any[];
-  onApprove: (request: any) => Promise<void>; onSend: (body: string, threadId: string) => Promise<void>; onError: (error: unknown) => void;
+  onApprove: (request: any) => Promise<void>; onCreateStaff: (data: { name: string; email: string; password: string }) => Promise<void>;
+  onSend: (body: string, threadId: string) => Promise<void>; onError: (error: unknown) => void;
 }) {
   const [thread, setThread] = useState(isResponsable ? 'team' : user.uid);
   const [body, setBody] = useState(''); const [sending, setSending] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false); const [newName, setNewName] = useState(''); const [newEmail, setNewEmail] = useState(''); const [newPassword, setNewPassword] = useState(''); const [creating, setCreating] = useState(false);
   const visible = messages.filter((message) => isResponsable ? message.threadId === thread : message.threadId === user.uid || message.threadId === 'team');
   const selectedEmployee = directory.find((member) => member.uid === thread);
   const emailHref = selectedEmployee ? `mailto:${selectedEmployee.email}?subject=${encodeURIComponent('Mensaje de CONTROL RESTAURANTE')}&body=${encodeURIComponent(body)}` : '';
   const submit = async (event: FormEvent) => { event.preventDefault(); if (!body.trim()) return; setSending(true); try { await onSend(body, thread); setBody(''); } catch (error) { onError(error); } finally { setSending(false); } };
-  return <section><PageHeading eyebrow="COMUNICACIÓN Y PERSONAL" title="Mensajes / Gestión" description={isResponsable ? 'Envía avisos a todo el equipo, abre chats privados y gestiona las altas.' : 'Tu conversación privada con el gestor y los avisos generales del equipo.'}/>
+  const submitNewStaff = async (event: FormEvent) => { event.preventDefault(); setCreating(true); try { await onCreateStaff({ name: newName.trim(), email: newEmail.trim(), password: newPassword }); setNewName(''); setNewEmail(''); setNewPassword(''); setCreateOpen(false); } catch (error) { onError(error); } finally { setCreating(false); } };
+  return <section><PageHeading eyebrow="COMUNICACIÓN Y PERSONAL" title="Mensajes / Gestión" description={isResponsable ? 'Envía avisos a todo el equipo, inicia chats privados y gestiona las altas.' : 'Tu conversación privada con el gestor y los avisos generales del equipo.'} action={isTotalOwner && <button className="button button-primary" onClick={() => setCreateOpen(true)}><UserPlus size={17}/>Nuevo empleado</button>}/>
     {isTotalOwner && <article className="panel-card access-requests"><div className="card-heading"><div><h2>Solicitudes de acceso pendientes</h2><p className="muted">Aprueba manualmente a cada nuevo empleado antes de que pueda entrar.</p></div><span className="request-count">{pendingRequests.length}</span></div>
-      {pendingRequests.length ? <div className="staff-list">{pendingRequests.map((request) => <div className="staff-row" key={request.id}><span className="avatar">{(request.name || request.email).charAt(0).toUpperCase()}</span><span className="staff-copy"><b>{request.name}</b><small>{request.email}</small></span><button className="button button-primary button-small" onClick={() => void onApprove(request)}>Aprobar acceso</button></div>)}</div> : <p className="muted small">No hay solicitudes pendientes.</p>}
+      {pendingRequests.length ? <div className="staff-list">{pendingRequests.map((request) => <div className="staff-row" key={request.id}><span className="avatar">{(request.name || request.email).charAt(0).toUpperCase()}</span><span className="staff-copy"><b>{request.name}</b><small>{request.email}</small></span><button className="button button-primary button-small" onClick={() => void onApprove(request)}>Aprobar acceso</button></div>)}</div> : <p className="muted small">No hay solicitudes pendientes. También puedes dar de alta directamente con «Nuevo empleado».</p>}
     </article>}
     {isResponsable && <div className="filter-tabs chat-threads"><button className={thread === 'team' ? 'filter-tab selected' : 'filter-tab'} onClick={() => setThread('team')}>Todo el equipo</button>{directory.filter((member) => member.active && member.uid !== user.uid).map((member) => <button key={member.uid} className={thread === member.uid ? 'filter-tab selected' : 'filter-tab'} onClick={() => setThread(member.uid)}>{member.name || member.email}</button>)}</div>}
-    <div className="chat-window" aria-live="polite">{visible.length ? visible.map((message) => <article key={message.id} className={message.senderId === user.uid ? 'chat-bubble chat-mine' : 'chat-bubble'}><div className="chat-message-meta"><b>{message.senderName}</b><span>{stamp(message.createdAt)}</span></div><p>{message.body}</p></article>) : <Empty icon={<MessageCircle/>} title="Todavía no hay mensajes" text={isResponsable ? 'Escribe una orden o un aviso para iniciar la conversación.' : 'Aquí aparecerán los mensajes del gestor y los avisos del equipo.'}/>}</div>
+    <div className="chat-window" aria-live="polite">{visible.length ? visible.map((message) => <article key={message.id} className={message.senderId === user.uid ? 'chat-bubble chat-mine' : 'chat-bubble'}><div className="chat-message-meta"><b>{message.senderName}</b><span>{stamp(message.createdAt)}</span></div><p>{message.body}</p></article>) : <Empty icon={<MessageCircle/>} title="Todavía no hay mensajes" text={isResponsable ? (thread === 'team' ? 'Escribe una orden o un aviso para todo el equipo.' : 'Inicia aquí la conversación privada con este empleado.') : 'Aquí aparecerán los mensajes del gestor y los avisos del equipo.'}/>}</div>
     <form className="chat-compose" onSubmit={(event) => void submit(event)}><textarea rows={2} maxLength={2000} value={body} onChange={(event) => setBody(event.target.value)} placeholder={isResponsable ? (thread === 'team' ? 'Escribe una orden para todo el equipo…' : 'Escribe un mensaje privado…') : 'Escribe un mensaje al gestor…'}/><button className="button button-primary" disabled={sending || !body.trim()}><Send size={17}/>{sending ? 'Enviando…' : 'Enviar'}</button></form>
     {isResponsable && selectedEmployee && <a className="button button-outline" style={{marginTop:8,display:'inline-flex'}} href={emailHref}>Preparar correo para {selectedEmployee.email}</a>}
+    {createOpen && isTotalOwner && <Modal title="Dar de alta a un empleado" onClose={() => setCreateOpen(false)}><form className="stack" onSubmit={(event) => void submitNewStaff(event)}><div className="notice notice-info"><Shield size={17}/>Se creará como camarero. El empleado recibirá verificación por correo y podrás escribirle en privado desde esta pantalla.</div><Field label="Nombre y apellidos"><input required maxLength={80} value={newName} onChange={(e) => setNewName(e.target.value)}/></Field><Field label="Correo electrónico"><input required type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)}/></Field><Field label="Contraseña temporal (mínimo 6 caracteres)"><input required minLength={6} type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}/></Field><div className="modal-actions"><button type="button" className="button button-outline" onClick={() => setCreateOpen(false)}>Cancelar</button><button className="button button-primary" disabled={creating}>{creating ? 'Creando…' : 'Crear empleado'}</button></div></form></Modal>}
   </section>;
 }
 
