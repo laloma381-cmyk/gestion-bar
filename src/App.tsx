@@ -202,31 +202,32 @@ function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState('');
+  const [messageSuccess, setMessageSuccess] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [registerMode, setRegisterMode] = useState(false);
   const [registerName, setRegisterName] = useState('');
   const resetPassword = async () => {
     if (!email.trim()) { setMessage('Escribe primero tu correo electrónico y vuelve a pulsar «He olvidado mi contraseña».'); return; }
-    setBusy(true); setMessage('');
+    setBusy(true); setMessage(''); setMessageSuccess(false);
     try {
       await sendPasswordResetEmail(auth, email.trim());
-      setMessage('Te hemos enviado un enlace para crear una contraseña nueva. Revisa también la carpeta de spam.');
+      setMessage('Te hemos enviado un enlace para crear una contraseña nueva. Revisa también la carpeta de spam.'); setMessageSuccess(true);
     } catch (error) { setMessage(explain(error)); }
     finally { setBusy(false); }
   };
   const resendVerification = async () => {
     if (!email.trim() || !password) { setMessage('Escribe tu correo y contraseña para reenviar la verificación.'); return; }
-    setBusy(true); setMessage('');
+    setBusy(true); setMessage(''); setMessageSuccess(false);
     try {
       const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
-      if (credential.user.emailVerified) { setMessage('Tu correo ya está verificado. Ya puedes entrar.'); await signOut(auth); }
-      else { await sendEmailVerification(credential.user); await signOut(auth); setMessage('Hemos reenviado el correo de verificación. Revisa entrada y spam antes de iniciar sesión.'); }
+      if (credential.user.emailVerified) { setMessage('Tu correo ya está verificado. Ya puedes entrar.'); setMessageSuccess(true); await signOut(auth); }
+      else { await sendEmailVerification(credential.user); await signOut(auth); setMessage('Hemos reenviado el correo de verificación. Revisa entrada y spam antes de iniciar sesión.'); setMessageSuccess(true); }
     } catch (error) { setMessage(explain(error)); }
     finally { setBusy(false); }
   };
   const submit = async (event: FormEvent) => {
-    event.preventDefault(); setBusy(true); setMessage('');
+    event.preventDefault(); setBusy(true); setMessage(''); setMessageSuccess(false);
     try {
       if (registerMode) {
         const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
@@ -234,8 +235,14 @@ function Login() {
         await setDoc(doc(db, 'signup_requests', credential.user.uid), { uid: credential.user.uid, email: credential.user.email, name: registerName.trim() || email.split('@')[0], status: 'pending', createdAt: serverTimestamp() });
         await sendEmailVerification(credential.user);
         await signOut(auth); setRegisterMode(false);
-        setMessage('Solicitud enviada. Verifica tu correo. El gestor total revisará y aprobará tu acceso antes de que puedas entrar.');
-      } else await signInWithEmailAndPassword(auth, email.trim(), password);
+        setMessage('Solicitud enviada. Verifica tu correo. El gestor total revisará y aprobará tu acceso antes de que puedas entrar.'); setMessageSuccess(true);
+      } else {
+        const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
+        if (!credential.user.emailVerified) {
+          await sendEmailVerification(credential.user); await signOut(auth);
+          setMessage('Antes de entrar, verifica tu correo. Te hemos enviado otro enlace de verificación.'); setMessageSuccess(true);
+        }
+      }
     } catch (error) { setMessage(explain(error)); } finally { setBusy(false); }
   };
   const google = async () => {
@@ -263,15 +270,15 @@ function Login() {
     <div className="login-card">
       <div className="brand-mark login-mark">CR</div>
       <p className="eyebrow">GESTIÓN DIARIA</p><h1>CONTROL RESTAURANTE</h1>
-      <p className="muted">Almacén, eventos y tareas en un solo lugar.</p>
-      {message && <div className='notice notice-error'>{message}</div>}
+      <p className="muted">Almacén, equipo, mensajes, eventos y tareas en un solo lugar.</p>
+      {message && <div className={`notice ${messageSuccess ? 'notice-success' : 'notice-error'}`}>{message}</div>}
       <form className="stack" onSubmit={submit}>
         {registerMode && <Field label="Nombre y apellidos"><input required value={registerName} onChange={(e) => setRegisterName(e.target.value)} autoComplete="name"/></Field>}
         <Field label="Correo electrónico"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email"/></Field>
         <Field label="Contraseña"><div className="password-field"><input required minLength={6} type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={registerMode ? 'new-password' : 'current-password'}/><button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}>{showPassword ? <EyeOff size={19}/> : <Eye size={19}/>}</button></div></Field>
         <button className="button button-primary full" disabled={busy}>{busy ? 'Un momento…' : registerMode ? 'Enviar solicitud de acceso' : 'Entrar'}</button>
       </form>
-      <button type="button" className="text-button register-toggle" disabled={busy} onClick={() => {setRegisterMode((value) => !value);setMessage('');}}>{registerMode ? 'Volver al inicio de sesión' : 'Soy nuevo empleado · Solicitar acceso'}</button>
+      <button type="button" className="text-button register-toggle" disabled={busy} onClick={() => {setRegisterMode((value) => !value);setMessage('');setMessageSuccess(false);}}>{registerMode ? 'Volver al inicio de sesión' : 'Soy nuevo empleado · Solicitar acceso'}</button>
       <div className="stack auth-help-actions">
         <button type="button" className="text-button" disabled={busy} onClick={() => void resetPassword()}>He olvidado mi contraseña</button>
         <button type="button" className="text-button" disabled={busy} onClick={() => void resendVerification()}>Reenviar correo de verificación</button>
@@ -279,7 +286,7 @@ function Login() {
       <div className="divider"><span>o acceso directo</span></div>
       <button className="button button-outline full google-button" disabled={busy} onClick={google}><GoogleMark/>Continuar con Google</button>
       <PWAInstallButton/>
-      <p className="tiny muted">El gestor total crea y activa las cuentas de los empleados.</p>
+      <p className="tiny muted">Los nuevos empleados solicitan acceso aquí. El gestor total revisa y aprueba cada alta.</p>
     </div>
   </main>;
 }
