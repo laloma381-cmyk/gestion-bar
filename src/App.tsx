@@ -570,7 +570,7 @@ function App() {
   ];
   const pendingTasks = tasks.filter((task) => !task.completed).length;
   const lowStockCount = products.filter((product) => product.stock < product.minStock).length;
-  const badgeFor = (id: string) => id === 'order' ? lowStockCount : id === 'tasks' ? pendingTasks : 0;
+  const badgeFor = (id: string) => id === 'order' ? lowStockCount : id === 'tasks' ? pendingTasks : id === 'chat' && isTotalOwner ? pendingRequests.length : 0;
 
   return <div className="app-shell">
     <header className="topbar">
