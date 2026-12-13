@@ -23,7 +23,7 @@ type Props = {
   onBarcodeHandled: () => void;
 };
 const categories = ['Cerveza','Refrescos','Agua','Vino Tinto','Vino Blanco','Tinto de Verano','Whisky Primera Marca','whisky','Ginebra Primera Marca','Ginebra','Ron Primera Marca','Ron','Varios'];
-const BEVERAGE_API_URL = 'https://shy-credit-c99fescaner-bebidas-bar.laloma381.workers.dev/';
+const BEVERAGE_API_URL = 'https://control-bar-vision.laloma729.workers.dev/';
 const units: Unit[] = ['cl','dl','L','ml','mg','g','kg','ud'];
 const unitNames: Record<Unit,string> = {cl:'centilitros (cl)',dl:'decilitros (dl)',L:'litros (L)',ml:'mililitros (ml)',mg:'miligramos (mg)',g:'gramos (g)',kg:'kilogramos (kg)',ud:'unidades (ud)'};
 const volumeLabel = (amount: number, unit: Unit) => `${new Intl.NumberFormat('es-ES',{maximumFractionDigits:3}).format(amount)} ${unit}`;
@@ -126,7 +126,7 @@ export default function CatalogPage({products,isResponsable,onSave,onStockChange
   setBusy(true);try{await onSave(payload,editing||null);setEditing(false);notify(editing?'Ficha actualizada.':'Producto añadido al almacén y catálogo.');}catch(reason){setError(reason instanceof Error?reason.message:'No se pudo guardar el producto.');}finally{setBusy(false);}
  };
  return <section>
-  <div className="page-heading"><div><p className="eyebrow">CATÁLOGO INTEGRADO · CONTROL BAR</p><h1>Catálogo de productos</h1><p className="muted">Una sola ficha por producto: catálogo, almacén, stock y reposición comparten los mismos datos.</p></div><div className="catalog-heading-actions"><button className="button button-outline" onClick={onStartScan}><Barcode size={18}/>Escanear código</button>{isResponsable&&<button className="button button-primary" onClick={()=>open(null)}><Plus size={18}/>Nuevo producto</button>}</div></div>
+  <div className="page-heading"><div><p className="eyebrow">CATÁLOGO INTEGRADO · GESTIÓN RESTAURANTE</p><h1>Catálogo de productos</h1><p className="muted">Una sola ficha por producto: catálogo, almacén, stock y reposición comparten los mismos datos.</p></div><div className="catalog-heading-actions"><button className="button button-outline" onClick={onStartScan}><Barcode size={18}/>Escanear código</button>{isResponsable&&<button className="button button-primary" onClick={()=>open(null)}><Plus size={18}/>Nuevo producto</button>}</div></div>
   <div className="stats-grid">
    <button type="button" className={`stat-card summary-card ${expandedSummary==='products'?'summary-active':''}`} aria-expanded={expandedSummary==='products'} onClick={()=>setExpandedSummary(v=>v==='products'?null:'products')}><span className="stat-value">{products.length}</span><span className="stat-label">Productos</span></button>
    <button type="button" className={`stat-card summary-card ${expandedSummary==='categories'?'summary-active':''}`} aria-expanded={expandedSummary==='categories'} onClick={()=>setExpandedSummary(v=>v==='categories'?null:'categories')}><span className="stat-value">{new Set(products.map(p=>p.category)).size}</span><span className="stat-label">Categorías</span></button>
