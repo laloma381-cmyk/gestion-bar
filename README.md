@@ -1,40 +1,31 @@
-# GESTIÓN RESTAURANTE
+# CONTROL RESTAURANTE
 
-Aplicación PWA móvil para inventario, catálogo de bebidas, escáner de códigos, pedidos, eventos, tareas y actividad del equipo. El escáner consulta el catálogo público de Open Food Facts por código de barras y utiliza reconocimiento visual cuando se analiza una fotografía.
+Aplicación PWA móvil para gestionar almacén, inventario, movimientos, pedidos, equipo, eventos, tareas y mensajes.
 
-## Abrir e instalar en Android
+## Arquitectura
 
-1. Abre https://laloma381-cmyk.github.io/gestion-bar/ en Google Chrome.
-2. Inicia sesión con una cuenta cuyo correo esté verificado.
-3. Abre el menú de Chrome (⋮) y pulsa **Instalar aplicación** o **Añadir a pantalla de inicio**.
-4. Confirma la instalación. GESTIÓN RESTAURANTE aparecerá como aplicación en el Xiaomi.
+- **Frontend:** React + TypeScript + Vite.
+- **Autenticación y API:** Cloudflare Workers.
+- **Base de datos:** Cloudflare D1.
+- **Escáner:** servicio independiente de reconocimiento de códigos y fotografías en `control-bar-vision.laloma729.workers.dev`.
+- **Publicación:** GitHub Pages en `https://laloma381-cmyk.github.io/gestion-bar/`.
 
-## Publicación en GitHub Pages
+La aplicación principal ya no utiliza el SDK ni la configuración de Firebase. El adaptador de compatibilidad de datos mantiene las operaciones que necesita la interfaz y las envía a la API de Cloudflare. Las actualizaciones de datos se consultan periódicamente para mantener sincronizados los teléfonos.
 
-El workflow `.github/workflows/deploy.yml` compila y publica `main` en Pages. En el repositorio, selecciona **Configuración → Páginas → Compilación e implementación → Origen → GitHub Actions**. La aplicación usa `/gestion-bar/` como ruta base.
-
-## Configuración de Firebase
-
-1. En Firebase Authentication, activa los proveedores **Google** y **Correo electrónico/contraseña**.
-2. Añade `laloma381-cmyk.github.io` a **Authentication → Settings → Authorized domains**.
-3. Aplica `firestore.rules` a la base de datos identificada en `firebase.json`.
-4. Para automatizar la publicación de reglas, configura en GitHub el secreto de repositorio `FIREBASE_SERVICE_ACCOUNT` con el contenido JSON completo de una clave de cuenta de servicio de Google Cloud que tenga permisos para publicar reglas de Firestore. El identificador numérico de la cuenta no sustituye al archivo JSON.
-
-La configuración pública del cliente se encuentra en `firebase-applet-config.json`. La clave web de Firebase forma parte de la configuración del cliente; la seguridad de los datos depende de Authentication y de las reglas de Firestore, nunca de ocultar esa clave.
-
-## Desarrollo y compilación
+## Desarrollo
 
 ```sh
 npm ci
 npm run dev
+npm run build
 ```
 
-Para compilar la ruta de GitHub Pages:
+## Backend
 
-```sh
-VITE_BASE_PATH=/gestion-bar/ npm run build
-```
+El Worker `cloudflare/worker.js` utiliza el binding D1 `DB`. La estructura inicial está en `cloudflare/migrations/0001_initial_schema.sql`.
 
-## Estado de migración de infraestructura
+La API requiere sesión para las operaciones privadas. Las contraseñas se almacenan con PBKDF2 y las respuestas del directorio de empleados excluyen los hashes de contraseña.
 
-La rama `feat/gestion-restaurante-cloudflare` prepara el reconocimiento de bebidas en Cloudflare y el esquema inicial de Cloudflare D1. **La aplicación principal todavía utiliza Firebase Authentication y Firestore para usuarios y operaciones**, por lo que esta rama no debe considerarse aún la versión final independiente de Firebase. La migración de autenticación y datos debe completarse y probarse antes de publicar como versión definitiva.
+## Despliegue
+
+El workflow `.github/workflows/deploy.yml` publica la PWA en GitHub Pages. El workflow `.github/workflows/validate.yml` comprueba TypeScript y compila el frontend.
