@@ -3,7 +3,7 @@ type Ref={kind:'collection'|'doc';path:string;id?:string;parent?:string};
 type Snap={id:string;exists:()=>boolean;data:()=>any;docs:any[];size:number;empty:boolean};
 const stamp=()=>({__serverTimestamp:true});
 export function collection(_db:any,path:string):Ref{return {kind:'collection',path};}
-export function doc(parent:any,path?:string,id?:string):Ref{if(parent?.kind==='collection'){return {kind:'doc',path:parent.path,id:path||crypto.randomUUID(),parent:parent.path};}return {kind:'doc',path,id:id||path};}
+export function doc(parent:any,path?:string,id?:string):Ref{if(parent?.kind==='collection'){return {kind:'doc',path:parent.path,id:path||crypto.randomUUID(),parent:parent.path};}return {kind:'doc',path,id:id||path||crypto.randomUUID()};}
 export function where(field:string,op:string,value:any){return {field,op,value};}
 export function query(ref:Ref,...filters:any[]){return {...ref,filters};}
 export function serverTimestamp(){return stamp();}
