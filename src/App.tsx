@@ -417,13 +417,13 @@ function App() {
           void signOut(auth);
         }
       }),
-      onSnapshot(collection(db, 'products'), (snapshot) => setProducts(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as Product))), (error) => setGlobalError(explain(error))),
-      onSnapshot(collection(db, 'events'), (snapshot) => setEvents(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as BarEvent)).sort((a, b) => b.date.localeCompare(a.date))), (error) => setGlobalError(explain(error))),
-      onSnapshot(isResponsable ? collection(db, 'tasks') : query(collection(db, 'tasks'), where('assignee', 'in', [user.uid, 'team'])), (snapshot) => setTasks(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as BarTask)).sort((a, b) => Number(a.completed) - Number(b.completed))), (error) => setGlobalError(explain(error))),
+      onSnapshot(collection(db, 'products'), (snapshot) => setProducts(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as Product))), (error) => setGlobalError(`Inventario (productos): ${explain(error)}`)),
+      onSnapshot(collection(db, 'events'), (snapshot) => setEvents(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as BarEvent)).sort((a, b) => b.date.localeCompare(a.date))), (error) => setGlobalError(`Eventos: ${explain(error)}`)),
+      onSnapshot(isResponsable ? collection(db, 'tasks') : query(collection(db, 'tasks'), where('assignee', 'in', [user.uid, 'team'])), (snapshot) => setTasks(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as BarTask)).sort((a, b) => Number(a.completed) - Number(b.completed))), (error) => setGlobalError(`Tareas: ${explain(error)}`)),
     ];
     const movementQuery = isResponsable ? collection(db, 'movements') : query(collection(db, 'movements'), where('userId', '==', user.uid));
-    unsubscribers.push(onSnapshot(movementQuery, (snapshot) => setMovements(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as Movement)).sort((a, b) => (b.createdAt?.toDate?.().getTime() ?? 0) - (a.createdAt?.toDate?.().getTime() ?? 0))), (error) => setGlobalError(explain(error))));
-    unsubscribers.push(onSnapshot(collection(db, 'staff_directory'), (snapshot) => setDirectory(snapshot.docs.map((item) => ({ uid: item.id, ...item.data() } as Staff))), (error) => setGlobalError(explain(error))));
+    unsubscribers.push(onSnapshot(movementQuery, (snapshot) => setMovements(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as Movement)).sort((a, b) => (b.createdAt?.toDate?.().getTime() ?? 0) - (a.createdAt?.toDate?.().getTime() ?? 0))), (error) => setGlobalError(`Historial de movimientos: ${explain(error)}`)));
+    unsubscribers.push(onSnapshot(collection(db, 'staff_directory'), (snapshot) => setDirectory(snapshot.docs.map((item) => ({ uid: item.id, ...item.data() } as Staff))), (error) => setGlobalError(`Directorio de empleados: ${explain(error)}`)));
     if (isTotalOwner) unsubscribers.push(onSnapshot(query(collection(db, 'signup_requests'), where('status', '==', 'pending')), (snapshot) => {
       const next = snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
       const newlyArrived = next.filter((request) => !seenSignupRequestIds.current.has(request.id));
@@ -435,7 +435,7 @@ function App() {
       setPendingRequests(next);
     }, (error) => setGlobalError(explain(error))));
     const messageQuery = isResponsable ? collection(db, 'messages') : query(collection(db, 'messages'), where('threadId', 'in', [user.uid, 'team']));
-    unsubscribers.push(onSnapshot(messageQuery, (snapshot) => setMessages(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as ChatMessage)).sort((x, y) => (x.createdAt?.toDate?.().getTime() ?? 0) - (y.createdAt?.toDate?.().getTime() ?? 0))), (error) => setGlobalError(explain(error))));
+    unsubscribers.push(onSnapshot(messageQuery, (snapshot) => setMessages(snapshot.docs.map((item) => ({ id: item.id, ...item.data() } as ChatMessage)).sort((x, y) => (x.createdAt?.toDate?.().getTime() ?? 0) - (y.createdAt?.toDate?.().getTime() ?? 0))), (error) => setGlobalError(`Mensajes: ${explain(error)}`)));
     return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
   }, [user, isResponsable]);
 
