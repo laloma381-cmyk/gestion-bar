@@ -2,18 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import {
   getRedirectResult,
-  GoogleAuthProvider,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
-  signInWithPopup,
-  signInWithRedirect,
   deleteUser,
-  sendPasswordResetEmail,
-  sendEmailVerification,
   signOut,
   updateProfile,
   type User,
-} from 'firebase/auth';
+} from './cloudflare/auth';
 import {
   collection,
   deleteDoc,
@@ -27,14 +22,13 @@ import {
   setDoc,
   writeBatch,
   where,
-} from 'firebase/firestore';
+} from './cloudflare/data';
 import {
   createUserWithEmailAndPassword as createSecondaryUser,
   getAuth as getSecondaryAuth,
-  sendEmailVerification as sendSecondaryVerification,
   signOut as signOutSecondary,
-} from 'firebase/auth';
-import { initializeApp, deleteApp } from 'firebase/app';
+} from './cloudflare/auth';
+import { initializeApp, deleteApp } from './cloudflare/app';
 import { Html5Qrcode } from 'html5-qrcode';
 import {
   Activity, AlertTriangle, Archive, Barcode, Beer, Check, CheckCircle2, ClipboardList,
@@ -42,7 +36,7 @@ import {
   Search, Send, MessageCircle, Settings, Shield, ShoppingCart, Trash2, Upload, UserPlus, Users, Wifi, WifiOff,
   X, Eye, EyeOff,
 } from 'lucide-react';
-import { auth, db, firebaseConfig } from './firebase';
+import { auth, db, appConfig } from './cloudflare/runtime';
 import CatalogPage from './CatalogPage';
 
 const OWNER_EMAIL = 'juanangelgarciajimenez4@gmail.com';
@@ -89,19 +83,19 @@ function explain(error: unknown) {
     ? String((error as { code?: unknown }).code ?? '')
     : '';
   const friendly: Record<string, string> = {
-    'auth/operation-not-allowed': 'Este método de acceso no está activado en Firebase Authentication. Activa Google o Correo electrónico/contraseña.',
-    'auth/unauthorized-domain': 'Este dominio no está autorizado en Firebase Authentication. Añade laloma381-cmyk.github.io en Dominios autorizados.',
+    'auth/operation-not-allowed': 'El método de acceso no está disponible. Utiliza correo electrónico y contraseña.',
+    'auth/unauthorized-domain': 'El dominio no está autorizado para acceder al servicio.',
     'auth/email-already-in-use': 'Ese correo ya tiene una cuenta. Inicia sesión en lugar de crear otra.',
     'auth/invalid-credential': 'El correo o la contraseña no son correctos. Si no recuerdas la contraseña, pulsa «He olvidado mi contraseña».',
     'auth/user-not-found': 'No existe una cuenta con ese correo. Comprueba la dirección o crea una cuenta.',
     'auth/wrong-password': 'La contraseña no es correcta. Pulsa «He olvidado mi contraseña» para restablecerla.',
-    'auth/too-many-requests': 'Firebase ha bloqueado temporalmente los intentos. Espera unos minutos y vuelve a intentarlo.',
-    'auth/network-request-failed': 'No hay conexión con Firebase. Comprueba Internet e inténtalo de nuevo.',
+    'auth/too-many-requests': 'Se han limitado temporalmente los intentos. Espera unos minutos y vuelve a intentarlo.',
+    'auth/network-request-failed': 'No hay conexión con el servidor. Comprueba Internet e inténtalo de nuevo.',
     'auth/weak-password': 'La contraseña debe tener al menos 6 caracteres.',
-    'permission-denied': 'Firebase ha rechazado la operación por permisos de Firestore. Comprueba que has publicado las reglas actualizadas.',
+    'permission-denied': 'El servidor ha rechazado la operación por permisos insuficientes.',
   };
   if (friendly[code]) return friendly[code];
-  return error instanceof Error ? error.message.replace('Firebase: ', '') : 'No se pudo completar la operación.';
+  return error instanceof Error ? error.message.replace('API: ', '') : 'No se pudo completar la operación.';
 }
 function downloadFile(name: string, content: string, type = 'application/json') {
   const blob = new Blob([content], { type });
@@ -207,64 +201,19 @@ function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [registerMode, setRegisterMode] = useState(false);
   const [registerName, setRegisterName] = useState('');
-  const resetPassword = async () => {
-    if (!email.trim()) { setMessage('Escribe primero tu correo electrónico y vuelve a pulsar «He olvidado mi contraseña».'); return; }
-    setBusy(true); setMessage(''); setMessageSuccess(false);
-    try {
-      await sendPasswordResetEmail(auth, email.trim());
-      setMessage('Te hemos enviado un enlace para crear una contraseña nueva. Revisa también la carpeta de spam.'); setMessageSuccess(true);
-    } catch (error) { setMessage(explain(error)); }
-    finally { setBusy(false); }
-  };
-  const resendVerification = async () => {
-    if (!email.trim() || !password) { setMessage('Escribe tu correo y contraseña para reenviar la verificación.'); return; }
-    setBusy(true); setMessage(''); setMessageSuccess(false);
-    try {
-      const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
-      if (credential.user.emailVerified) { setMessage('Tu correo ya está verificado. Ya puedes entrar.'); setMessageSuccess(true); await signOut(auth); }
-      else { await sendEmailVerification(credential.user); await signOut(auth); setMessage('Hemos reenviado el correo de verificación. Revisa entrada y spam antes de iniciar sesión.'); setMessageSuccess(true); }
-    } catch (error) { setMessage(explain(error)); }
-    finally { setBusy(false); }
-  };
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setBusy(true); setMessage(''); setMessageSuccess(false);
     try {
       if (registerMode) {
         const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
         await updateProfile(credential.user, { displayName: registerName.trim() || email.split('@')[0] });
-        await setDoc(doc(db, 'signup_requests', credential.user.uid), { uid: credential.user.uid, email: credential.user.email, name: registerName.trim() || email.split('@')[0], status: 'pending', createdAt: serverTimestamp() });
-        await sendEmailVerification(credential.user);
+        if (credential.user.email?.toLowerCase() !== OWNER_EMAIL) await setDoc(doc(db, 'signup_requests', credential.user.uid), { uid: credential.user.uid, email: credential.user.email, name: registerName.trim() || email.split('@')[0], status: 'pending', createdAt: serverTimestamp() });
         await signOut(auth); setRegisterMode(false);
-        setMessage('Solicitud enviada. Verifica tu correo. El gestor total revisará y aprobará tu acceso antes de que puedas entrar.'); setMessageSuccess(true);
+        setMessage(credential.user.email?.toLowerCase() === OWNER_EMAIL ? 'Cuenta de responsable creada. Ya puedes iniciar sesión.' : 'Solicitud enviada. El gestor total revisará y aprobará tu acceso antes de que puedas entrar.'); setMessageSuccess(true);
       } else {
-        const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
-        if (!credential.user.emailVerified) {
-          await sendEmailVerification(credential.user); await signOut(auth);
-          setMessage('Antes de entrar, verifica tu correo. Te hemos enviado otro enlace de verificación.'); setMessageSuccess(true);
-        }
+        await signInWithEmailAndPassword(auth, email.trim(), password);
       }
     } catch (error) { setMessage(explain(error)); } finally { setBusy(false); }
-  };
-  const google = async () => {
-    setBusy(true); setMessage('');
-    try {
-      const provider = new GoogleAuthProvider();
-      const mobileOrInstalled =
-        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-        window.matchMedia('(display-mode: standalone)').matches;
-      if (mobileOrInstalled) {
-        await signInWithRedirect(auth, provider);
-        return;
-      }
-      try {
-        await signInWithPopup(auth, provider);
-      } catch (error) {
-        const code = error instanceof Error && 'code' in error ? String((error as Error & { code?: string }).code) : '';
-        if (code === 'auth/popup-blocked') {
-          await signInWithRedirect(auth, provider);
-        } else throw error;
-      }
-    } catch (error) { setMessage(explain(error)); setBusy(false); }
   };
   return <main className="login-screen">
     <div className="login-card">
@@ -275,16 +224,10 @@ function Login() {
       <form className="stack" onSubmit={submit}>
         {registerMode && <Field label="Nombre y apellidos"><input required value={registerName} onChange={(e) => setRegisterName(e.target.value)} autoComplete="name"/></Field>}
         <Field label="Correo electrónico"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email"/></Field>
-        <Field label="Contraseña"><div className="password-field"><input required minLength={6} type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={registerMode ? 'new-password' : 'current-password'}/><button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}>{showPassword ? <EyeOff size={19}/> : <Eye size={19}/>}</button></div></Field>
+        <Field label="Contraseña"><div className="password-field"><input required minLength={8} type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={registerMode ? 'new-password' : 'current-password'}/><button type="button" className="password-toggle" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}>{showPassword ? <EyeOff size={19}/> : <Eye size={19}/>}</button></div></Field>
         <button className="button button-primary full" disabled={busy}>{busy ? 'Un momento…' : registerMode ? 'Enviar solicitud de acceso' : 'Entrar'}</button>
       </form>
       <button type="button" className="text-button register-toggle" disabled={busy} onClick={() => {setRegisterMode((value) => !value);setMessage('');setMessageSuccess(false);}}>{registerMode ? 'Volver al inicio de sesión' : 'Soy nuevo empleado · Solicitar acceso'}</button>
-      <div className="stack auth-help-actions">
-        <button type="button" className="text-button" disabled={busy} onClick={() => void resetPassword()}>He olvidado mi contraseña</button>
-        <button type="button" className="text-button" disabled={busy} onClick={() => void resendVerification()}>Reenviar correo de verificación</button>
-      </div>
-      <div className="divider"><span>o acceso directo</span></div>
-      <button className="button button-outline full google-button" disabled={busy} onClick={google}><GoogleMark/>Continuar con Google</button>
       <PWAInstallButton/>
       <p className="tiny muted">Los nuevos empleados solicitan acceso aquí. El gestor total revisa y aprueba cada alta.</p>
     </div>
@@ -295,14 +238,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="field"><span>{label}</span>{children}</label>;
 }
 
-function GoogleMark() {
-  return <svg className="google-mark" viewBox="0 0 48 48" aria-hidden="true">
-    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/>
-    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.76 7.18l7.73 6C44.42 38.01 46.98 31.9 46.98 24.55Z"/>
-    <path fill="#FBBC05" d="M10.53 28.59a14.4 14.4 0 0 1 0-9.18l-7.98-6.19a23.9 23.9 0 0 0 0 21.56l7.98-6.19Z"/>
-    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.14 1.45-4.88 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/>
-  </svg>;
-}
 
 function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -368,7 +303,7 @@ function App() {
     } else {
       const stored = existing.data();
       if (stored.active !== true) { await signOut(auth); throw new Error('Tu cuenta está desactivada. Contacta con la persona responsable.'); }
-      // El rol autorizado se conserva desde Firestore. El inicio de sesión
+      // El rol autorizado se conserva desde el servidor. El inicio de sesión
       // nunca intenta modificar permisos ni sincronizar roles desde el cliente.
       const directoryRef = doc(db, 'staff_directory', current.uid);
       const directorySnapshot = await getDoc(directoryRef);
@@ -384,7 +319,7 @@ function App() {
 
   useEffect(() => {
     void getRedirectResult(auth).catch((error: unknown) => setGlobalError(explain(error)));
-    return auth.onAuthStateChanged((current) => {
+    return auth.onAuthStateChanged((current: User | null) => {
       if (!current) { setUser(null); setStaff(null); setBooting(false); return; }
       void (async () => {
         try {
@@ -538,12 +473,11 @@ function App() {
   };
 
   const createStaffFromChat = async (data: { name: string; email: string; password: string }) => {
-    const secondary = initializeApp(firebaseConfig, `staff-chat-${Date.now()}`);
+    const secondary = initializeApp(appConfig, `staff-chat-${Date.now()}`);
     const secondaryAuth = getSecondaryAuth(secondary);
     try {
       const credential = await createSecondaryUser(secondaryAuth, data.email.trim(), data.password);
       if (data.name.trim()) await updateProfile(credential.user, { displayName: data.name.trim() });
-      await sendSecondaryVerification(credential.user);
       const profile = { uid: credential.user.uid, email: credential.user.email!, name: data.name.trim() || data.email.split('@')[0], role: 'camarero', active: true, createdAt: serverTimestamp() };
       const batch = writeBatch(db);
       batch.set(doc(db, 'users', profile.uid), profile);
@@ -564,7 +498,7 @@ function App() {
       const profile = { uid: request.uid, email: request.email, name: request.name || request.email.split('@')[0], role: 'camarero', active: true, createdAt: serverTimestamp() };
       batch.set(doc(db, 'users', request.uid), profile); batch.set(doc(db, 'staff_directory', request.uid), profile);
       batch.update(doc(db, 'signup_requests', request.uid), { status: 'approved', reviewedAt: serverTimestamp(), reviewedBy: user.uid });
-      await batch.commit(); notify('Acceso aprobado. El empleado ya puede iniciar sesión tras verificar su correo.');
+      await batch.commit(); notify('Acceso aprobado. El empleado ya puede iniciar sesión con su contraseña.');
     } catch (error) { setGlobalError(explain(error)); }
   };
 
@@ -792,7 +726,7 @@ function OrderPage({ products, user, notify, isResponsable, staff }: { products:
   const [saving,setSaving]=useState(false);
   const [filter,setFilter]=useState<'all'|'mine'>('all');
   const [error,setError]=useState('');
-  useEffect(()=>onSnapshot(isResponsable?collection(db,'orders'):query(collection(db,'orders'),where('createdBy','==',user.uid)),snap=>{const cloud=snap.docs.map(d=>({id:d.id,...d.data()} as SavedOrder));setOrders(current=>{const local=current.filter(o=>o.id.startsWith('local-'));const merged=[...cloud,...local];localStorage.setItem('control-bar-orders',JSON.stringify(local));return merged.sort((x,y)=>new Date(typeof y.createdAt==='string'?y.createdAt:y.createdAt?.toDate?.()?.toISOString()??0).getTime()-new Date(typeof x.createdAt==='string'?x.createdAt:x.createdAt?.toDate?.()?.toISOString()??0).getTime());});},()=>{/* El modo personal local sigue disponible aunque Firestore aún no tenga las reglas nuevas. */}),[]);
+  useEffect(()=>onSnapshot(isResponsable?collection(db,'orders'):query(collection(db,'orders'),where('createdBy','==',user.uid)),snap=>{const cloud=snap.docs.map(d=>({id:d.id,...d.data()} as SavedOrder));setOrders(current=>{const local=current.filter(o=>o.id.startsWith('local-'));const merged=[...cloud,...local];localStorage.setItem('control-bar-orders',JSON.stringify(local));return merged.sort((x,y)=>new Date(typeof y.createdAt==='string'?y.createdAt:y.createdAt?.toDate?.()?.toISOString()??0).getTime()-new Date(typeof x.createdAt==='string'?x.createdAt:x.createdAt?.toDate?.()?.toISOString()??0).getTime());});},()=>{/* El modo personal local sigue disponible aunque el servidor no esté disponible. */}),[]);
   const selected=products.filter(p=>(lines[p.id]?.quantity??0)>0);
   const lineUnits=(line:DraftLine)=>line.mode==='boxes'?line.quantity*line.unitsPerBox:line.quantity;
   const totalUnits=selected.reduce((sum,p)=>sum+lineUnits(lines[p.id]),0);
@@ -812,7 +746,7 @@ function OrderPage({ products, user, notify, isResponsable, staff }: { products:
       const ref=doc(collection(db,'orders'));
       await setDoc(ref,{status:'pending',createdBy:user.uid,createdByEmail:user.email??'',createdAt:serverTimestamp(),items,totalItems:items.length,totalUnits:orderTotalUnits});
       setLines({});notify('Pedido enviado y guardado en la nube.');
-    }catch(reason){const localOrder:SavedOrder={id:'local-'+Date.now(),status:'pending',createdBy:user.uid,createdByEmail:user.email??'',createdAt:new Date().toISOString(),items,totalItems:items.length,totalUnits:orderTotalUnits};setOrders(current=>{const next=[localOrder,...current.filter(o=>!o.id.startsWith('local-'))];localStorage.setItem('control-bar-orders',JSON.stringify(next.filter(o=>o.id.startsWith('local-'))));return next;});setLines({});setError('Firebase todavía no permite guardar pedidos compartidos. Este pedido se ha guardado en este teléfono para que puedas trabajar ahora.');notify('Pedido guardado en este dispositivo.');}
+    }catch(reason){const localOrder:SavedOrder={id:'local-'+Date.now(),status:'pending',createdBy:user.uid,createdByEmail:user.email??'',createdAt:new Date().toISOString(),items,totalItems:items.length,totalUnits:orderTotalUnits};setOrders(current=>{const next=[localOrder,...current.filter(o=>!o.id.startsWith('local-'))];localStorage.setItem('control-bar-orders',JSON.stringify(next.filter(o=>o.id.startsWith('local-'))));return next;});setLines({});setError('El servidor todavía no permite guardar pedidos compartidos. Este pedido se ha guardado en este teléfono para que puedas trabajar ahora.');notify('Pedido guardado en este dispositivo.');}
     finally{setSaving(false);}
   };
   const changeStatus=async(order:SavedOrder,status:'approved'|'received')=>{
@@ -968,7 +902,7 @@ function ChatPage({ messages, directory, user, isResponsable, isTotalOwner, pend
     <div className="chat-window" aria-live="polite">{visible.length ? visible.map((message) => <article key={message.id} className={message.senderId === user.uid ? 'chat-bubble chat-mine' : 'chat-bubble'}><div className="chat-message-meta"><b>{message.senderName}</b><span>{stamp(message.createdAt)}</span></div><p>{message.body}</p></article>) : <Empty icon={<MessageCircle/>} title="Todavía no hay mensajes" text={isResponsable ? (thread === 'team' ? 'Escribe una orden o un aviso para todo el equipo.' : 'Inicia aquí la conversación privada con este empleado.') : 'Aquí aparecerán los mensajes del gestor y los avisos del equipo.'}/>}</div>
     <form className="chat-compose" onSubmit={(event) => void submit(event)}><textarea rows={2} maxLength={2000} value={body} onChange={(event) => setBody(event.target.value)} placeholder={isResponsable ? (thread === 'team' ? 'Escribe una orden para todo el equipo…' : 'Escribe un mensaje privado…') : 'Escribe un mensaje al gestor…'}/><button className="button button-primary" disabled={sending || !body.trim()}><Send size={17}/>{sending ? 'Enviando…' : 'Enviar'}</button></form>
     {isResponsable && selectedEmployee && <a className="button button-outline" style={{marginTop:8,display:'inline-flex'}} href={emailHref}>Preparar correo para {selectedEmployee.email}</a>}
-    {createOpen && isTotalOwner && <Modal title="Dar de alta a un empleado" onClose={() => setCreateOpen(false)}><form className="stack" onSubmit={(event) => void submitNewStaff(event)}><div className="notice notice-info"><Shield size={17}/>Se creará como camarero. El empleado recibirá verificación por correo y podrás escribirle en privado desde esta pantalla.</div><Field label="Nombre y apellidos"><input required maxLength={80} value={newName} onChange={(e) => setNewName(e.target.value)}/></Field><Field label="Correo electrónico"><input required type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)}/></Field><Field label="Contraseña temporal (mínimo 6 caracteres)"><input required minLength={6} type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}/></Field><div className="modal-actions"><button type="button" className="button button-outline" onClick={() => setCreateOpen(false)}>Cancelar</button><button className="button button-primary" disabled={creating}>{creating ? 'Creando…' : 'Crear empleado'}</button></div></form></Modal>}
+    {createOpen && isTotalOwner && <Modal title="Dar de alta a un empleado" onClose={() => setCreateOpen(false)}><form className="stack" onSubmit={(event) => void submitNewStaff(event)}><div className="notice notice-info"><Shield size={17}/>Se creará como camarero. El empleado recibirá verificación por correo y podrás escribirle en privado desde esta pantalla.</div><Field label="Nombre y apellidos"><input required maxLength={80} value={newName} onChange={(e) => setNewName(e.target.value)}/></Field><Field label="Correo electrónico"><input required type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)}/></Field><Field label="Contraseña temporal (mínimo 8 caracteres)"><input required minLength={6} type="password" value={newPassword} onChange={(e) => setNewPassword(e.target.value)}/></Field><div className="modal-actions"><button type="button" className="button button-outline" onClick={() => setCreateOpen(false)}>Cancelar</button><button className="button button-primary" disabled={creating}>{creating ? 'Creando…' : 'Crear empleado'}</button></div></form></Modal>}
   </section>;
 }
 
@@ -1046,17 +980,16 @@ function ActivityPage({ isResponsable, isTotalOwner, user, products, movements, 
   };
   const createStaff = async (event: FormEvent) => {
     event.preventDefault(); setCreating(true);
-    const secondary = initializeApp(firebaseConfig, `staff-create-${Date.now()}`);
+    const secondary = initializeApp(appConfig, `staff-create-${Date.now()}`);
     const secondaryAuth = getSecondaryAuth(secondary);
     try {
       const credential = await createSecondaryUser(secondaryAuth, email.trim(), password);
       if (name.trim()) await updateProfile(credential.user, { displayName: name.trim() });
-      await sendSecondaryVerification(credential.user);
       const newStaff: Staff = { uid: credential.user.uid, email: credential.user.email!, name: name.trim() || email.split('@')[0], role: 'camarero', active: true };
       await setDoc(doc(db, 'users', newStaff.uid), { ...newStaff, createdAt: serverTimestamp() });
       await setDoc(doc(db, 'staff_directory', newStaff.uid), { ...newStaff, createdAt: serverTimestamp() });
       await signOutSecondary(secondaryAuth); await deleteApp(secondary);
-      setCreateOpen(false); setEmail(''); setPassword(''); setName(''); onNotify('Cuenta operativa creada. Debe verificar su correo para acceder.');
+      setCreateOpen(false); setEmail(''); setPassword(''); setName(''); onNotify('Cuenta operativa creada. Ya puede iniciar sesión con su contraseña.');
     } catch (error) { onError(error); try { await signOutSecondary(secondaryAuth); await deleteApp(secondary); } catch { /* la inicialización de la instancia ya terminó */ } }
     finally { setCreating(false); }
   };
@@ -1085,8 +1018,8 @@ function ActivityPage({ isResponsable, isTotalOwner, user, products, movements, 
     <div className="audit-heading"><div><h2>{isResponsable ? 'Auditoría de movimientos' : 'Movimientos registrados por ti'}</h2><p className="muted">{isResponsable ? 'Historial inmutable de cambios de stock.' : 'Tu actividad de almacén, en tiempo real.'}</p></div><label className="filter-select"><Filter size={16}/><select value={movementFilter} onChange={(e) => setMovementFilter(e.target.value)}><option value="">Todos los movimientos</option><option value="entrada">Entradas</option><option value="salida">Salidas</option><option value="ajuste">Ajustes</option><option value="evento">Eventos</option>{isResponsable && directory.map((member) => <option key={member.uid} value={member.uid}>{member.name || member.email}</option>)}</select></label></div>
     {shown.length ? <div className="table-wrap audit-table"><table><thead><tr><th>Fecha</th><th>Producto</th><th>Tipo</th><th>Cantidad</th><th>Stock</th>{isResponsable && <th>Usuario</th>}</tr></thead><tbody>{shown.map((movement) => <tr key={movement.id}><td>{stamp(movement.createdAt)}</td><td><b>{movement.productName}</b>{movement.eventName && <small>{movement.eventName}</small>}</td><td><span className={`tag ${movement.type === 'entrada' ? 'tag-green' : movement.type === 'salida' ? 'tag-amber' : 'tag-blue'}`}>{movement.type}</span></td><td>{movement.quantity}</td><td>{movement.before} → {movement.after}</td>{isResponsable && <td>{directory.find((member) => member.uid === movement.userId)?.name || movement.userEmail}</td>}</tr>)}</tbody></table></div> : <Empty icon={<Activity/>} title="Sin movimientos todavía" text="Los cambios de stock aparecerán aquí."/>}
     {createOpen && isTotalOwner && <Modal title="Crear cuenta operativa" onClose={() => setCreateOpen(false)}><form className="stack" onSubmit={(event) => void createStaff(event)}>
-      <div className="notice notice-info"><Shield size={17}/>Solo se crea una cuenta camarero. El usuario debe verificar el correo para entrar.</div>
-      <Field label="Nombre"><input required value={name} onChange={(e) => setName(e.target.value)}/></Field><Field label="Correo electrónico"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)}/></Field><Field label="Contraseña temporal (mínimo 6 caracteres)"><input required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)}/></Field>
+      <div className="notice notice-info"><Shield size={17}/>Se crea una cuenta camarero activa. El usuario podrá entrar con el correo y la contraseña asignada.</div>
+      <Field label="Nombre"><input required value={name} onChange={(e) => setName(e.target.value)}/></Field><Field label="Correo electrónico"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)}/></Field><Field label="Contraseña temporal (mínimo 6 caracteres)"><input required minLength={8} type="password" value={password} onChange={(e) => setPassword(e.target.value)}/></Field>
       <div className="modal-actions"><button type="button" className="button button-outline" onClick={() => setCreateOpen(false)}>Cancelar</button><button className="button button-primary" disabled={creating}>{creating ? 'Creando…' : 'Crear cuenta'}</button></div>
     </form></Modal>}
   </section>;

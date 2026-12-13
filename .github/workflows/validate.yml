@@ -1,0 +1,50 @@
+name: Validar Gestión Restaurante
+
+on:
+  push:
+    branches:
+      - main
+      - feat/gestion-restaurante-cloudflare
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Comprobar TypeScript y compilar
+        run: VITE_BASE_PATH=/gestion-bar/ npm run build
+
+      - name: Comprobar API Cloudflare
+        run: |
+          curl --fail --silent --show-error https://control-restaurante-api.laloma729.workers.dev/health | grep -q '"ok":true'
+
+      - name: Probar registro, sesión y borrado en D1
+        env:
+          API_URL: https://control-restaurante-api.laloma729.workers.dev
+          TEST_EMAIL: smoke-${{ github.run_id }}@example.invalid
+          TEST_PASSWORD: Smoke-${{ github.run_id }}-A1!
+        run: |
+          set -euo pipefail
+          REGISTER_RESPONSE=$(curl --silent --show-error -w "\\n%{http_code}" -X POST "$API_URL/api/auth/register" -H "Content-Type: application/json" -d "{\"email\":\"$TEST_EMAIL\",\"password\":\"$TEST_PASSWORD\",\"name\":\"Prueba automática\"}")
+          REGISTER=$(printf '%s' "$REGISTER_RESPONSE" | sed '$d')
+          REGISTER_STATUS=$(printf '%s' "$REGISTER_RESPONSE" | tail -n 1)
+          printf 'Registro HTTP %s: %s\n' "$REGISTER_STATUS" "$REGISTER"
+          test "$REGISTER_STATUS" = "201" -o "$REGISTER_STATUS" = "202"
+          TOKEN=$(printf '%s' "$REGISTER" | jq -r '.token')
+          test -n "$TOKEN" && test "$TOKEN" != "null"
+          curl --fail --silent --show-error "$API_URL/api/auth/me" -H "Authorization: Bearer $TOKEN" | jq -e --arg email "$TEST_EMAIL" '.user.email == $email'
+          curl --fail --silent --show-error -X POST "$API_URL/api/auth/delete" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{}' | jq -e '.ok == true'
