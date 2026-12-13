@@ -27,3 +27,7 @@ jobs:
         run: npm ci
       - name: Comprobar TypeScript y compilar
         run: VITE_BASE_PATH=/gestion-bar/ npm run build
+
+      - name: Comprobar API Cloudflare
+        run: |
+          curl --fail --silent --show-error https://control-restaurante-api.laloma729.workers.dev/health | grep -q '"ok":true'
