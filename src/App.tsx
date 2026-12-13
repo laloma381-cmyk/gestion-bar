@@ -42,7 +42,7 @@ import {
   Search, Send, MessageCircle, Settings, Shield, ShoppingCart, Trash2, Upload, UserPlus, Users, Wifi, WifiOff,
   X, Eye, EyeOff,
 } from 'lucide-react';
-import { auth, db, firebaseConfig } from './firebase';
+import { auth, db, firebaseConfig } from './cloudflare/runtime';
 import CatalogPage from './CatalogPage';
 
 const OWNER_EMAIL = 'juanangelgarciajimenez4@gmail.com';
