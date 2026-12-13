@@ -1,0 +1,29 @@
+name: Validar Gestión Restaurante
+
+on:
+  push:
+    branches:
+      - main
+      - feat/gestion-restaurante-cloudflare
+  pull_request:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Descargar código
+        uses: actions/checkout@v4
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Instalar dependencias
+        run: npm ci
+      - name: Comprobar TypeScript y compilar
+        run: VITE_BASE_PATH=/gestion-bar/ npm run build
