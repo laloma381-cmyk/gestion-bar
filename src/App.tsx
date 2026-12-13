@@ -22,7 +22,7 @@ import {
   setDoc,
   writeBatch,
   where,
-} from './cloudflare/firestore';
+} from './cloudflare/data';
 import {
   createUserWithEmailAndPassword as createSecondaryUser,
   getAuth as getSecondaryAuth,
@@ -981,7 +981,7 @@ function ActivityPage({ isResponsable, isTotalOwner, user, products, movements, 
   };
   const createStaff = async (event: FormEvent) => {
     event.preventDefault(); setCreating(true);
-    const secondary = initializeApp(firebaseConfig, `staff-create-${Date.now()}`);
+    const secondary = initializeApp(appConfig, `staff-create-${Date.now()}`);
     const secondaryAuth = getSecondaryAuth(secondary);
     try {
       const credential = await createSecondaryUser(secondaryAuth, email.trim(), password);
