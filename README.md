@@ -34,3 +34,7 @@ Para compilar la ruta de GitHub Pages:
 ```sh
 VITE_BASE_PATH=/gestion-bar/ npm run build
 ```
+
+## Estado de migración de infraestructura
+
+La rama `feat/gestion-restaurante-cloudflare` prepara el reconocimiento de bebidas en Cloudflare y el esquema inicial de Cloudflare D1. **La aplicación principal todavía utiliza Firebase Authentication y Firestore para usuarios y operaciones**, por lo que esta rama no debe considerarse aún la versión final independiente de Firebase. La migración de autenticación y datos debe completarse y probarse antes de publicar como versión definitiva.
