@@ -89,16 +89,16 @@ function explain(error: unknown) {
     ? String((error as { code?: unknown }).code ?? '')
     : '';
   const friendly: Record<string, string> = {
-    'auth/operation-not-allowed': 'Este método de acceso no está activado en Firebase Authentication. Activa Google o Correo electrónico/contraseña.',
-    'auth/unauthorized-domain': 'Este dominio no está autorizado en Firebase Authentication. Añade laloma381-cmyk.github.io en Dominios autorizados.',
+    'auth/operation-not-allowed': 'El método de acceso no está disponible. Utiliza correo electrónico y contraseña.',
+    'auth/unauthorized-domain': 'El dominio no está autorizado para acceder al servicio.',
     'auth/email-already-in-use': 'Ese correo ya tiene una cuenta. Inicia sesión en lugar de crear otra.',
     'auth/invalid-credential': 'El correo o la contraseña no son correctos. Si no recuerdas la contraseña, pulsa «He olvidado mi contraseña».',
     'auth/user-not-found': 'No existe una cuenta con ese correo. Comprueba la dirección o crea una cuenta.',
     'auth/wrong-password': 'La contraseña no es correcta. Pulsa «He olvidado mi contraseña» para restablecerla.',
-    'auth/too-many-requests': 'Firebase ha bloqueado temporalmente los intentos. Espera unos minutos y vuelve a intentarlo.',
-    'auth/network-request-failed': 'No hay conexión con Firebase. Comprueba Internet e inténtalo de nuevo.',
+    'auth/too-many-requests': 'Se han limitado temporalmente los intentos. Espera unos minutos y vuelve a intentarlo.',
+    'auth/network-request-failed': 'No hay conexión con el servidor. Comprueba Internet e inténtalo de nuevo.',
     'auth/weak-password': 'La contraseña debe tener al menos 6 caracteres.',
-    'permission-denied': 'Firebase ha rechazado la operación por permisos de Firestore. Comprueba que has publicado las reglas actualizadas.',
+    'permission-denied': 'El servidor ha rechazado la operación por permisos insuficientes.',
   };
   if (friendly[code]) return friendly[code];
   return error instanceof Error ? error.message.replace('Firebase: ', '') : 'No se pudo completar la operación.';
@@ -812,7 +812,7 @@ function OrderPage({ products, user, notify, isResponsable, staff }: { products:
       const ref=doc(collection(db,'orders'));
       await setDoc(ref,{status:'pending',createdBy:user.uid,createdByEmail:user.email??'',createdAt:serverTimestamp(),items,totalItems:items.length,totalUnits:orderTotalUnits});
       setLines({});notify('Pedido enviado y guardado en la nube.');
-    }catch(reason){const localOrder:SavedOrder={id:'local-'+Date.now(),status:'pending',createdBy:user.uid,createdByEmail:user.email??'',createdAt:new Date().toISOString(),items,totalItems:items.length,totalUnits:orderTotalUnits};setOrders(current=>{const next=[localOrder,...current.filter(o=>!o.id.startsWith('local-'))];localStorage.setItem('control-bar-orders',JSON.stringify(next.filter(o=>o.id.startsWith('local-'))));return next;});setLines({});setError('Firebase todavía no permite guardar pedidos compartidos. Este pedido se ha guardado en este teléfono para que puedas trabajar ahora.');notify('Pedido guardado en este dispositivo.');}
+    }catch(reason){const localOrder:SavedOrder={id:'local-'+Date.now(),status:'pending',createdBy:user.uid,createdByEmail:user.email??'',createdAt:new Date().toISOString(),items,totalItems:items.length,totalUnits:orderTotalUnits};setOrders(current=>{const next=[localOrder,...current.filter(o=>!o.id.startsWith('local-'))];localStorage.setItem('control-bar-orders',JSON.stringify(next.filter(o=>o.id.startsWith('local-'))));return next;});setLines({});setError('El servidor todavía no permite guardar pedidos compartidos. Este pedido se ha guardado en este teléfono para que puedas trabajar ahora.');notify('Pedido guardado en este dispositivo.');}
     finally{setSaving(false);}
   };
   const changeStatus=async(order:SavedOrder,status:'approved'|'received')=>{
