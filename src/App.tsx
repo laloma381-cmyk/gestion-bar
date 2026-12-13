@@ -2,14 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import {
   getRedirectResult,
-  GoogleAuthProvider,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
-  signInWithPopup,
-  signInWithRedirect,
   deleteUser,
-  sendPasswordResetEmail,
-  sendEmailVerification,
   signOut,
   updateProfile,
   type User,
@@ -42,7 +37,7 @@ import {
   Search, Send, MessageCircle, Settings, Shield, ShoppingCart, Trash2, Upload, UserPlus, Users, Wifi, WifiOff,
   X, Eye, EyeOff,
 } from 'lucide-react';
-import { auth, db, firebaseConfig } from './cloudflare/runtime';
+import { auth, db, appConfig } from './cloudflare/runtime';
 import CatalogPage from './CatalogPage';
 
 const OWNER_EMAIL = 'juanangelgarciajimenez4@gmail.com';
@@ -101,7 +96,7 @@ function explain(error: unknown) {
     'permission-denied': 'El servidor ha rechazado la operación por permisos insuficientes.',
   };
   if (friendly[code]) return friendly[code];
-  return error instanceof Error ? error.message.replace('Firebase: ', '') : 'No se pudo completar la operación.';
+  return error instanceof Error ? error.message.replace('API: ', '') : 'No se pudo completar la operación.';
 }
 function downloadFile(name: string, content: string, type = 'application/json') {
   const blob = new Blob([content], { type });
@@ -207,25 +202,6 @@ function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [registerMode, setRegisterMode] = useState(false);
   const [registerName, setRegisterName] = useState('');
-  const resetPassword = async () => {
-    if (!email.trim()) { setMessage('Escribe primero tu correo electrónico y vuelve a pulsar «He olvidado mi contraseña».'); return; }
-    setBusy(true); setMessage(''); setMessageSuccess(false);
-    try {
-      await sendPasswordResetEmail(auth, email.trim());
-      setMessage('Te hemos enviado un enlace para crear una contraseña nueva. Revisa también la carpeta de spam.'); setMessageSuccess(true);
-    } catch (error) { setMessage(explain(error)); }
-    finally { setBusy(false); }
-  };
-  const resendVerification = async () => {
-    if (!email.trim() || !password) { setMessage('Escribe tu correo y contraseña para reenviar la verificación.'); return; }
-    setBusy(true); setMessage(''); setMessageSuccess(false);
-    try {
-      const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
-      if (credential.user.emailVerified) { setMessage('Tu correo ya está verificado. Ya puedes entrar.'); setMessageSuccess(true); await signOut(auth); }
-      else { await sendEmailVerification(credential.user); await signOut(auth); setMessage('Hemos reenviado el correo de verificación. Revisa entrada y spam antes de iniciar sesión.'); setMessageSuccess(true); }
-    } catch (error) { setMessage(explain(error)); }
-    finally { setBusy(false); }
-  };
   const submit = async (event: FormEvent) => {
     event.preventDefault(); setBusy(true); setMessage(''); setMessageSuccess(false);
     try {
@@ -233,38 +209,13 @@ function Login() {
         const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
         await updateProfile(credential.user, { displayName: registerName.trim() || email.split('@')[0] });
         await setDoc(doc(db, 'signup_requests', credential.user.uid), { uid: credential.user.uid, email: credential.user.email, name: registerName.trim() || email.split('@')[0], status: 'pending', createdAt: serverTimestamp() });
-        await sendEmailVerification(credential.user);
         await signOut(auth); setRegisterMode(false);
-        setMessage('Solicitud enviada. Verifica tu correo. El gestor total revisará y aprobará tu acceso antes de que puedas entrar.'); setMessageSuccess(true);
+        setMessage('Solicitud enviada. El gestor total revisará y aprobará tu acceso antes de que puedas entrar.'); setMessageSuccess(true);
       } else {
         const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
-        if (!credential.user.emailVerified) {
-          await sendEmailVerification(credential.user); await signOut(auth);
-          setMessage('Antes de entrar, verifica tu correo. Te hemos enviado otro enlace de verificación.'); setMessageSuccess(true);
-        }
+
       }
     } catch (error) { setMessage(explain(error)); } finally { setBusy(false); }
-  };
-  const google = async () => {
-    setBusy(true); setMessage('');
-    try {
-      const provider = new GoogleAuthProvider();
-      const mobileOrInstalled =
-        /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
-        window.matchMedia('(display-mode: standalone)').matches;
-      if (mobileOrInstalled) {
-        await signInWithRedirect(auth, provider);
-        return;
-      }
-      try {
-        await signInWithPopup(auth, provider);
-      } catch (error) {
-        const code = error instanceof Error && 'code' in error ? String((error as Error & { code?: string }).code) : '';
-        if (code === 'auth/popup-blocked') {
-          await signInWithRedirect(auth, provider);
-        } else throw error;
-      }
-    } catch (error) { setMessage(explain(error)); setBusy(false); }
   };
   return <main className="login-screen">
     <div className="login-card">
@@ -279,12 +230,6 @@ function Login() {
         <button className="button button-primary full" disabled={busy}>{busy ? 'Un momento…' : registerMode ? 'Enviar solicitud de acceso' : 'Entrar'}</button>
       </form>
       <button type="button" className="text-button register-toggle" disabled={busy} onClick={() => {setRegisterMode((value) => !value);setMessage('');setMessageSuccess(false);}}>{registerMode ? 'Volver al inicio de sesión' : 'Soy nuevo empleado · Solicitar acceso'}</button>
-      <div className="stack auth-help-actions">
-        <button type="button" className="text-button" disabled={busy} onClick={() => void resetPassword()}>He olvidado mi contraseña</button>
-        <button type="button" className="text-button" disabled={busy} onClick={() => void resendVerification()}>Reenviar correo de verificación</button>
-      </div>
-      <div className="divider"><span>o acceso directo</span></div>
-      <button className="button button-outline full google-button" disabled={busy} onClick={google}><GoogleMark/>Continuar con Google</button>
       <PWAInstallButton/>
       <p className="tiny muted">Los nuevos empleados solicitan acceso aquí. El gestor total revisa y aprueba cada alta.</p>
     </div>
@@ -295,14 +240,6 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="field"><span>{label}</span>{children}</label>;
 }
 
-function GoogleMark() {
-  return <svg className="google-mark" viewBox="0 0 48 48" aria-hidden="true">
-    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5Z"/>
-    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.76 7.18l7.73 6C44.42 38.01 46.98 31.9 46.98 24.55Z"/>
-    <path fill="#FBBC05" d="M10.53 28.59a14.4 14.4 0 0 1 0-9.18l-7.98-6.19a23.9 23.9 0 0 0 0 21.56l7.98-6.19Z"/>
-    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.14 1.45-4.88 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48Z"/>
-  </svg>;
-}
 
 function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -368,7 +305,7 @@ function App() {
     } else {
       const stored = existing.data();
       if (stored.active !== true) { await signOut(auth); throw new Error('Tu cuenta está desactivada. Contacta con la persona responsable.'); }
-      // El rol autorizado se conserva desde Firestore. El inicio de sesión
+      // El rol autorizado se conserva desde el servidor. El inicio de sesión
       // nunca intenta modificar permisos ni sincronizar roles desde el cliente.
       const directoryRef = doc(db, 'staff_directory', current.uid);
       const directorySnapshot = await getDoc(directoryRef);
@@ -538,7 +475,7 @@ function App() {
   };
 
   const createStaffFromChat = async (data: { name: string; email: string; password: string }) => {
-    const secondary = initializeApp(firebaseConfig, `staff-chat-${Date.now()}`);
+    const secondary = initializeApp(appConfig, `staff-chat-${Date.now()}`);
     const secondaryAuth = getSecondaryAuth(secondary);
     try {
       const credential = await createSecondaryUser(secondaryAuth, data.email.trim(), data.password);
@@ -792,7 +729,7 @@ function OrderPage({ products, user, notify, isResponsable, staff }: { products:
   const [saving,setSaving]=useState(false);
   const [filter,setFilter]=useState<'all'|'mine'>('all');
   const [error,setError]=useState('');
-  useEffect(()=>onSnapshot(isResponsable?collection(db,'orders'):query(collection(db,'orders'),where('createdBy','==',user.uid)),snap=>{const cloud=snap.docs.map(d=>({id:d.id,...d.data()} as SavedOrder));setOrders(current=>{const local=current.filter(o=>o.id.startsWith('local-'));const merged=[...cloud,...local];localStorage.setItem('control-bar-orders',JSON.stringify(local));return merged.sort((x,y)=>new Date(typeof y.createdAt==='string'?y.createdAt:y.createdAt?.toDate?.()?.toISOString()??0).getTime()-new Date(typeof x.createdAt==='string'?x.createdAt:x.createdAt?.toDate?.()?.toISOString()??0).getTime());});},()=>{/* El modo personal local sigue disponible aunque Firestore aún no tenga las reglas nuevas. */}),[]);
+  useEffect(()=>onSnapshot(isResponsable?collection(db,'orders'):query(collection(db,'orders'),where('createdBy','==',user.uid)),snap=>{const cloud=snap.docs.map(d=>({id:d.id,...d.data()} as SavedOrder));setOrders(current=>{const local=current.filter(o=>o.id.startsWith('local-'));const merged=[...cloud,...local];localStorage.setItem('control-bar-orders',JSON.stringify(local));return merged.sort((x,y)=>new Date(typeof y.createdAt==='string'?y.createdAt:y.createdAt?.toDate?.()?.toISOString()??0).getTime()-new Date(typeof x.createdAt==='string'?x.createdAt:x.createdAt?.toDate?.()?.toISOString()??0).getTime());});},()=>{/* El modo personal local sigue disponible aunque el servidor no esté disponible. */}),[]);
   const selected=products.filter(p=>(lines[p.id]?.quantity??0)>0);
   const lineUnits=(line:DraftLine)=>line.mode==='boxes'?line.quantity*line.unitsPerBox:line.quantity;
   const totalUnits=selected.reduce((sum,p)=>sum+lineUnits(lines[p.id]),0);
