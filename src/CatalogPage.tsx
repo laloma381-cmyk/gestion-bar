@@ -23,7 +23,7 @@ type Props = {
   onBarcodeHandled: () => void;
 };
 const categories = ['Cerveza','Refrescos','Agua','Vino Tinto','Vino Blanco','Tinto de Verano','Whisky Primera Marca','whisky','Ginebra Primera Marca','Ginebra','Ron Primera Marca','Ron','Varios'];
-const BEVERAGE_API_URL = 'https://shy-credit-c99fescaner-bebidas-bar.laloma381.workers.dev/';
+const BEVERAGE_API_URL = 'https://control-bar-vision.laloma729.workers.dev/';
 const units: Unit[] = ['cl','dl','L','ml','mg','g','kg','ud'];
 const unitNames: Record<Unit,string> = {cl:'centilitros (cl)',dl:'decilitros (dl)',L:'litros (L)',ml:'mililitros (ml)',mg:'miligramos (mg)',g:'gramos (g)',kg:'kilogramos (kg)',ud:'unidades (ud)'};
 const volumeLabel = (amount: number, unit: Unit) => `${new Intl.NumberFormat('es-ES',{maximumFractionDigits:3}).format(amount)} ${unit}`;
