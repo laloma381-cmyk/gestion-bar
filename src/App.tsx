@@ -212,8 +212,7 @@ function Login() {
         await signOut(auth); setRegisterMode(false);
         setMessage('Solicitud enviada. El gestor total revisará y aprobará tu acceso antes de que puedas entrar.'); setMessageSuccess(true);
       } else {
-        const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
-
+        await signInWithEmailAndPassword(auth, email.trim(), password);
       }
     } catch (error) { setMessage(explain(error)); } finally { setBusy(false); }
   };
@@ -480,7 +479,6 @@ function App() {
     try {
       const credential = await createSecondaryUser(secondaryAuth, data.email.trim(), data.password);
       if (data.name.trim()) await updateProfile(credential.user, { displayName: data.name.trim() });
-      await sendSecondaryVerification(credential.user);
       const profile = { uid: credential.user.uid, email: credential.user.email!, name: data.name.trim() || data.email.split('@')[0], role: 'camarero', active: true, createdAt: serverTimestamp() };
       const batch = writeBatch(db);
       batch.set(doc(db, 'users', profile.uid), profile);
@@ -501,7 +499,7 @@ function App() {
       const profile = { uid: request.uid, email: request.email, name: request.name || request.email.split('@')[0], role: 'camarero', active: true, createdAt: serverTimestamp() };
       batch.set(doc(db, 'users', request.uid), profile); batch.set(doc(db, 'staff_directory', request.uid), profile);
       batch.update(doc(db, 'signup_requests', request.uid), { status: 'approved', reviewedAt: serverTimestamp(), reviewedBy: user.uid });
-      await batch.commit(); notify('Acceso aprobado. El empleado ya puede iniciar sesión tras verificar su correo.');
+      await batch.commit(); notify('Acceso aprobado. El empleado ya puede iniciar sesión con su contraseña.');
     } catch (error) { setGlobalError(explain(error)); }
   };
 
@@ -988,12 +986,11 @@ function ActivityPage({ isResponsable, isTotalOwner, user, products, movements, 
     try {
       const credential = await createSecondaryUser(secondaryAuth, email.trim(), password);
       if (name.trim()) await updateProfile(credential.user, { displayName: name.trim() });
-      await sendSecondaryVerification(credential.user);
       const newStaff: Staff = { uid: credential.user.uid, email: credential.user.email!, name: name.trim() || email.split('@')[0], role: 'camarero', active: true };
       await setDoc(doc(db, 'users', newStaff.uid), { ...newStaff, createdAt: serverTimestamp() });
       await setDoc(doc(db, 'staff_directory', newStaff.uid), { ...newStaff, createdAt: serverTimestamp() });
       await signOutSecondary(secondaryAuth); await deleteApp(secondary);
-      setCreateOpen(false); setEmail(''); setPassword(''); setName(''); onNotify('Cuenta operativa creada. Debe verificar su correo para acceder.');
+      setCreateOpen(false); setEmail(''); setPassword(''); setName(''); onNotify('Cuenta operativa creada. Ya puede iniciar sesión con su contraseña.');
     } catch (error) { onError(error); try { await signOutSecondary(secondaryAuth); await deleteApp(secondary); } catch { /* la inicialización de la instancia ya terminó */ } }
     finally { setCreating(false); }
   };
