@@ -1,1 +1,1 @@
-export function initializeApp(_config:any={},name='default'){return {name};}export function deleteApp(_app:any){return Promise.resolve();}
+export function initializeApp(_config:any={},name?:string){return {name:name||'default'};}export function deleteApp(_app:any){return Promise.resolve();}
