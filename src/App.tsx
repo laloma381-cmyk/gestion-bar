@@ -384,7 +384,7 @@ function App() {
 
   useEffect(() => {
     void getRedirectResult(auth).catch((error: unknown) => setGlobalError(explain(error)));
-    return auth.onAuthStateChanged((current) => {
+    return auth.onAuthStateChanged((current: User | null) => {
       if (!current) { setUser(null); setStaff(null); setBooting(false); return; }
       void (async () => {
         try {
