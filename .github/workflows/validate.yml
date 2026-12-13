@@ -39,7 +39,11 @@ jobs:
           TEST_PASSWORD: Smoke-${{ github.run_id }}-A1!
         run: |
           set -euo pipefail
-          REGISTER=$(curl --fail --silent --show-error -X POST "$API_URL/api/auth/register" -H "Content-Type: application/json" -d "{\"email\":\"$TEST_EMAIL\",\"password\":\"$TEST_PASSWORD\",\"name\":\"Prueba automática\"}")
+          REGISTER_RESPONSE=$(curl --silent --show-error -w "\\n%{http_code}" -X POST "$API_URL/api/auth/register" -H "Content-Type: application/json" -d "{\"email\":\"$TEST_EMAIL\",\"password\":\"$TEST_PASSWORD\",\"name\":\"Prueba automática\"}")
+          REGISTER=$(printf '%s' "$REGISTER_RESPONSE" | sed '$d')
+          REGISTER_STATUS=$(printf '%s' "$REGISTER_RESPONSE" | tail -n 1)
+          printf 'Registro HTTP %s: %s\n' "$REGISTER_STATUS" "$REGISTER"
+          test "$REGISTER_STATUS" = "201" -o "$REGISTER_STATUS" = "202"
           TOKEN=$(printf '%s' "$REGISTER" | jq -r '.token')
           test -n "$TOKEN" && test "$TOKEN" != "null"
           curl --fail --silent --show-error "$API_URL/api/auth/me" -H "Authorization: Bearer $TOKEN" | jq -e --arg email "$TEST_EMAIL" '.user.email == $email'
