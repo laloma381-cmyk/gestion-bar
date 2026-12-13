@@ -2,7 +2,7 @@ import { api, setSession, clearSession, currentSession } from './client';
 export type User = { uid:string; email:string|null; displayName:string|null; emailVerified:boolean; };
 type App = { name?:string };
 export function getAuth(_app?:App){ return auth; }
-export const auth:any = { currentUser:null as User|null, onAuthStateChanged(cb:(u:User|null)=>void){ listeners.add(cb); queueMicrotask(()=>cb(auth.currentUser)); return ()=>listeners.delete(cb); } };
+export const auth:any = { currentUser:null as User|null, onAuthStateChanged(cb:(u:User|null)=>void){ listeners.add(cb); void api('/api/auth/me').then(r=>{const u=makeUser(r.user);emit(u);}).catch(()=>emit(null)); queueMicrotask(()=>{if(auth.currentUser)cb(auth.currentUser);}); return ()=>listeners.delete(cb); } };
 const listeners=new Set<(u:User|null)=>void>();
 function emit(u:User|null){auth.currentUser=u;listeners.forEach(fn=>fn(u));}
 function makeUser(raw:any):User{return {uid:String(raw.id||raw.uid),email:raw.email||null,displayName:raw.name||raw.displayName||null,emailVerified:!!(raw.email_verified??raw.emailVerified??true)}}
