@@ -207,9 +207,9 @@ function Login() {
       if (registerMode) {
         const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
         await updateProfile(credential.user, { displayName: registerName.trim() || email.split('@')[0] });
-        await setDoc(doc(db, 'signup_requests', credential.user.uid), { uid: credential.user.uid, email: credential.user.email, name: registerName.trim() || email.split('@')[0], status: 'pending', createdAt: serverTimestamp() });
+        if (credential.user.email?.toLowerCase() !== OWNER_EMAIL) await setDoc(doc(db, 'signup_requests', credential.user.uid), { uid: credential.user.uid, email: credential.user.email, name: registerName.trim() || email.split('@')[0], status: 'pending', createdAt: serverTimestamp() });
         await signOut(auth); setRegisterMode(false);
-        setMessage('Solicitud enviada. El gestor total revisará y aprobará tu acceso antes de que puedas entrar.'); setMessageSuccess(true);
+        setMessage(credential.user.email?.toLowerCase() === OWNER_EMAIL ? 'Cuenta de responsable creada. Ya puedes iniciar sesión.' : 'Solicitud enviada. El gestor total revisará y aprobará tu acceso antes de que puedas entrar.'); setMessageSuccess(true);
       } else {
         await signInWithEmailAndPassword(auth, email.trim(), password);
       }
@@ -1019,7 +1019,7 @@ function ActivityPage({ isResponsable, isTotalOwner, user, products, movements, 
     {shown.length ? <div className="table-wrap audit-table"><table><thead><tr><th>Fecha</th><th>Producto</th><th>Tipo</th><th>Cantidad</th><th>Stock</th>{isResponsable && <th>Usuario</th>}</tr></thead><tbody>{shown.map((movement) => <tr key={movement.id}><td>{stamp(movement.createdAt)}</td><td><b>{movement.productName}</b>{movement.eventName && <small>{movement.eventName}</small>}</td><td><span className={`tag ${movement.type === 'entrada' ? 'tag-green' : movement.type === 'salida' ? 'tag-amber' : 'tag-blue'}`}>{movement.type}</span></td><td>{movement.quantity}</td><td>{movement.before} → {movement.after}</td>{isResponsable && <td>{directory.find((member) => member.uid === movement.userId)?.name || movement.userEmail}</td>}</tr>)}</tbody></table></div> : <Empty icon={<Activity/>} title="Sin movimientos todavía" text="Los cambios de stock aparecerán aquí."/>}
     {createOpen && isTotalOwner && <Modal title="Crear cuenta operativa" onClose={() => setCreateOpen(false)}><form className="stack" onSubmit={(event) => void createStaff(event)}>
       <div className="notice notice-info"><Shield size={17}/>Solo se crea una cuenta camarero. El usuario debe verificar el correo para entrar.</div>
-      <Field label="Nombre"><input required value={name} onChange={(e) => setName(e.target.value)}/></Field><Field label="Correo electrónico"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)}/></Field><Field label="Contraseña temporal (mínimo 6 caracteres)"><input required minLength={6} type="password" value={password} onChange={(e) => setPassword(e.target.value)}/></Field>
+      <Field label="Nombre"><input required value={name} onChange={(e) => setName(e.target.value)}/></Field><Field label="Correo electrónico"><input required type="email" value={email} onChange={(e) => setEmail(e.target.value)}/></Field><Field label="Contraseña temporal (mínimo 6 caracteres)"><input required minLength={6} type="password" minLength={8} value={password} onChange={(e) => setPassword(e.target.value)}/></Field>
       <div className="modal-actions"><button type="button" className="button button-outline" onClick={() => setCreateOpen(false)}>Cancelar</button><button className="button button-primary" disabled={creating}>{creating ? 'Creando…' : 'Crear cuenta'}</button></div>
     </form></Modal>}
   </section>;
