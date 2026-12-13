@@ -31,3 +31,16 @@ jobs:
       - name: Comprobar API Cloudflare
         run: |
           curl --fail --silent --show-error https://control-restaurante-api.laloma729.workers.dev/health | grep -q '"ok":true'
+
+      - name: Probar registro, sesión y borrado en D1
+        env:
+          API_URL: https://control-restaurante-api.laloma729.workers.dev
+          TEST_EMAIL: smoke-${{ github.run_id }}@example.invalid
+          TEST_PASSWORD: Smoke-${{ github.run_id }}-A1!
+        run: |
+          set -euo pipefail
+          REGISTER=$(curl --fail --silent --show-error -X POST "$API_URL/api/auth/register" -H "Content-Type: application/json" -d "{\"email\":\"$TEST_EMAIL\",\"password\":\"$TEST_PASSWORD\",\"name\":\"Prueba automática\"}")
+          TOKEN=$(printf '%s' "$REGISTER" | jq -r '.token')
+          test -n "$TOKEN" && test "$TOKEN" != "null"
+          curl --fail --silent --show-error "$API_URL/api/auth/me" -H "Authorization: Bearer $TOKEN" | jq -e --arg email "$TEST_EMAIL" '.user.email == $email'
+          curl --fail --silent --show-error -X POST "$API_URL/api/auth/delete" -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" -d '{}' | jq -e '.ok == true'
