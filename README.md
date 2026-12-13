@@ -1,13 +1,13 @@
-# CONTROL BAR
+# GESTIÓN RESTAURANTE
 
-Aplicación PWA móvil para inventario, pedidos, eventos, tareas y actividad del equipo. Los datos se sincronizan con Firestore en tiempo real; los cambios de existencias y los consumos de eventos se guardan mediante transacciones.
+Aplicación PWA móvil para inventario, catálogo de bebidas, escáner de códigos, pedidos, eventos, tareas y actividad del equipo. El escáner consulta el catálogo público de Open Food Facts por código de barras y utiliza reconocimiento visual cuando se analiza una fotografía.
 
 ## Abrir e instalar en Android
 
 1. Abre https://laloma381-cmyk.github.io/gestion-bar/ en Google Chrome.
 2. Inicia sesión con una cuenta cuyo correo esté verificado.
 3. Abre el menú de Chrome (⋮) y pulsa **Instalar aplicación** o **Añadir a pantalla de inicio**.
-4. Confirma la instalación. CONTROL BAR aparecerá como aplicación en el Xiaomi.
+4. Confirma la instalación. GESTIÓN RESTAURANTE aparecerá como aplicación en el Xiaomi.
 
 ## Publicación en GitHub Pages
 
