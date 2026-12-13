@@ -12,8 +12,8 @@ export async function signOut(_a?:any){if(_a?.__secondary)return;try{await api('
 export async function updateProfile(user:User,profile:{displayName?:string}){if(profile.displayName)user.displayName=profile.displayName;}
 export async function sendEmailVerification(_u:User){return;}
 export async function sendPasswordResetEmail(_a:any,_email:string){throw new Error('La recuperación por correo todavía no está habilitada. Contacta con la persona responsable.');}
-export async function getRedirectResult(){return null;}
+export async function getRedirectResult(_a?:any){return null;}
 export class GoogleAuthProvider{}
-export async function signInWithPopup(){throw new Error('El acceso con Google se ha desactivado durante la migración. Utiliza correo y contraseña.');}
-export async function signInWithRedirect(){throw new Error('El acceso con Google se ha desactivado durante la migración. Utiliza correo y contraseña.');}
+export async function signInWithPopup(_a?:any,_provider?:any){throw new Error('El acceso con Google se ha desactivado durante la migración. Utiliza correo y contraseña.');}
+export async function signInWithRedirect(_a?:any,_provider?:any){throw new Error('El acceso con Google se ha desactivado durante la migración. Utiliza correo y contraseña.');}
 export async function deleteUser(_u:User){await api('/api/auth/delete',{});clearSession();emit(null);}
