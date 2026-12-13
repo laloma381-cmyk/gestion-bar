@@ -1,4 +1,4 @@
-import { api, setSession, clearSession, currentSession } from './client';
+import { api, setSession, clearSession } from './client';
 export type User = { uid:string; email:string|null; displayName:string|null; emailVerified:boolean; };
 type App = { name?:string };
 export function getAuth(app?:App){ return app&&app.name&&app.name!=='default'?{...auth,__secondary:true}:auth; }
