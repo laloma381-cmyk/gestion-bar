@@ -478,11 +478,10 @@ function App() {
     try {
       const credential = await createSecondaryUser(secondaryAuth, data.email.trim(), data.password);
       if (data.name.trim()) await updateProfile(credential.user, { displayName: data.name.trim() });
-      const profile = { uid: credential.user.uid, email: credential.user.email!, name: data.name.trim() || data.email.split('@')[0], role: 'camarero', active: true, createdAt: serverTimestamp() };
-      const batch = writeBatch(db);
-      batch.set(doc(db, 'users', profile.uid), profile);
-      batch.set(doc(db, 'staff_directory', profile.uid), profile);
-      await batch.commit();
+      // /api/staff ya crea el usuario con su password_hash en D1.
+      // No volver a insertar el registro: SQLite exige password_hash.
+      const profile = { uid: credential.user.uid, email: credential.user.email!, name: data.name.trim() || data.email.split('@')[0], role: 'camarero', active: true };
+      await setDoc(doc(db, 'staff_directory', profile.uid), profile, { merge: true });
       await signOutSecondary(secondaryAuth);
       await deleteApp(secondary);
       notify(`Empleado ${profile.name} creado. Ya puedes abrir su chat privado.`);
@@ -494,9 +493,10 @@ function App() {
 
   const approveSignup = async (request: any) => {
     try {
+      // El alta inicial ya creó el usuario inactivo y guardó su password_hash.
+      // La aprobación solo activa esa cuenta; nunca debe recrearla sin contraseña.
       const batch = writeBatch(db);
-      const profile = { uid: request.uid, email: request.email, name: request.name || request.email.split('@')[0], role: 'camarero', active: true, createdAt: serverTimestamp() };
-      batch.set(doc(db, 'users', request.uid), profile); batch.set(doc(db, 'staff_directory', request.uid), profile);
+      batch.update(doc(db, 'users', request.uid), { active: true, role: 'camarero' });
       batch.update(doc(db, 'signup_requests', request.uid), { status: 'approved', reviewedAt: serverTimestamp(), reviewedBy: user.uid });
       await batch.commit(); notify('Acceso aprobado. El empleado ya puede iniciar sesión con su contraseña.');
     } catch (error) { setGlobalError(explain(error)); }
@@ -986,8 +986,9 @@ function ActivityPage({ isResponsable, isTotalOwner, user, products, movements, 
       const credential = await createSecondaryUser(secondaryAuth, email.trim(), password);
       if (name.trim()) await updateProfile(credential.user, { displayName: name.trim() });
       const newStaff: Staff = { uid: credential.user.uid, email: credential.user.email!, name: name.trim() || email.split('@')[0], role: 'camarero', active: true };
-      await setDoc(doc(db, 'users', newStaff.uid), { ...newStaff, createdAt: serverTimestamp() });
-      await setDoc(doc(db, 'staff_directory', newStaff.uid), { ...newStaff, createdAt: serverTimestamp() });
+      // La API secundaria ya creó el usuario con contraseña segura en D1.
+      // Solo actualizamos los datos públicos del directorio.
+      await setDoc(doc(db, 'staff_directory', newStaff.uid), { ...newStaff, createdAt: serverTimestamp() }, { merge: true });
       await signOutSecondary(secondaryAuth); await deleteApp(secondary);
       setCreateOpen(false); setEmail(''); setPassword(''); setName(''); onNotify('Cuenta operativa creada. Ya puede iniciar sesión con su contraseña.');
     } catch (error) { onError(error); try { await signOutSecondary(secondaryAuth); await deleteApp(secondary); } catch { /* la inicialización de la instancia ya terminó */ } }
