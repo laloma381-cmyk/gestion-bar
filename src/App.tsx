@@ -13,7 +13,7 @@ import {
   signOut,
   updateProfile,
   type User,
-} from 'firebase/auth';
+} from './cloudflare/auth';
 import {
   collection,
   deleteDoc,
@@ -27,14 +27,14 @@ import {
   setDoc,
   writeBatch,
   where,
-} from 'firebase/firestore';
+} from './cloudflare/firestore';
 import {
   createUserWithEmailAndPassword as createSecondaryUser,
   getAuth as getSecondaryAuth,
   sendEmailVerification as sendSecondaryVerification,
   signOut as signOutSecondary,
-} from 'firebase/auth';
-import { initializeApp, deleteApp } from 'firebase/app';
+} from './cloudflare/auth';
+import { initializeApp, deleteApp } from './cloudflare/app';
 import { Html5Qrcode } from 'html5-qrcode';
 import {
   Activity, AlertTriangle, Archive, Barcode, Beer, Check, CheckCircle2, ClipboardList,
