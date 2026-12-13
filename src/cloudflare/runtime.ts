@@ -1,1 +1,1 @@
-import {auth} from './auth'; export const db={}; export {auth}; export const firebaseConfig={};
+import {auth} from './auth'; export const db={}; export {auth}; export const appConfig={};
