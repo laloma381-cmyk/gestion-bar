@@ -26,7 +26,6 @@ import {
 import {
   createUserWithEmailAndPassword as createSecondaryUser,
   getAuth as getSecondaryAuth,
-  sendEmailVerification as sendSecondaryVerification,
   signOut as signOutSecondary,
 } from './cloudflare/auth';
 import { initializeApp, deleteApp } from './cloudflare/app';
